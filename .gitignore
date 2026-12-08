@@ -1,0 +1,31 @@
+# ESP-IDF
+build/
+sdkconfig.old
+managed_components/
+dependencies.lock
+
+# Python / Odoo
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.coverage
+htmlcov/
+
+# Contenedores y entorno local
+.env
+*.log
+
+# Claves y secretos: nunca al repositorio
+*.pem
+*.key
+*.der
+*.p12
+secure_boot_signing_key*
+flash_encryption_key*
+keys/
+
+# Editores y sistema
+.vscode/
+.idea/
+.DS_Store
