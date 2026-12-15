@@ -1,0 +1,95 @@
+# Registro de jornada sin conexión con dispositivo RFID portátil integrado en Odoo
+# Trabajo Fin de Estudios del Grado en Ingeniería Informática,
+# Universidad Internacional de La Rioja (UNIR).
+# Copyright (C) 2026 José Javier Bermejo González
+# SPDX-License-Identifier: LGPL-3.0-or-later
+
+name: registro-jornada
+
+services:
+  postgres:
+    image: postgres:16.16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_admin
+      ODOO_DB: ${ODOO_DB:?Copia .env.example en .env}
+    secrets: [postgres_admin, postgres_odoo]
+    volumes:
+      - datos_postgres:/var/lib/postgresql/data
+      # Solo se ejecuta con el volumen vacío: crea el usuario sin privilegios.
+      - ./postgres/10-usuario-odoo.sh:/docker-entrypoint-initdb.d/10-usuario-odoo.sh:ro
+    networks: [interna]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      # Por TCP: durante la inicialización PostgreSQL solo atiende el socket local.
+      test: ["CMD-SHELL", "pg_isready -q -h 127.0.0.1 -U odoo -d $$ODOO_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+
+  odoo:
+    image: odoo:20.0-20261215
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      HOST: postgres
+      USER: odoo
+      PASSWORD_FILE: /run/secrets/postgres_odoo
+    command:
+      - odoo
+      - --database=${ODOO_DB}
+      - --db-filter=^${ODOO_DB}$$
+    secrets: [postgres_odoo, firma_servidor]
+    volumes:
+      - datos_odoo:/var/lib/odoo
+      - ./config/odoo.conf:/etc/odoo/odoo.conf:ro
+      - ./addons:/mnt/extra-addons:ro
+    networks: [interna, publica]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8069/web/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+
+  nginx:
+    image: nginx:1.31.11
+    restart: unless-stopped
+    depends_on:
+      odoo:
+        condition: service_healthy
+    ports:
+      # Único puerto publicado. Por defecto, solo accesible desde este equipo.
+      - "${ESCUCHA_IP:-127.0.0.1}:${ESCUCHA_PUERTO:-8443}:443"
+    secrets: [tls_clave]
+    volumes:
+      - ./nginx/odoo.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./secretos/servidor.crt:/etc/nginx/servidor.crt:ro
+    networks: [publica]
+    security_opt: ["no-new-privileges:true"]
+
+networks:
+  publica:
+  # Sin salida a Internet. PostgreSQL solo está en esta red.
+  interna:
+    internal: true
+
+volumes:
+  datos_postgres:
+  datos_odoo:
+
+secrets:
+  postgres_admin:
+    file: ./secretos/postgres_admin
+  postgres_odoo:
+    file: ./secretos/postgres_odoo
+  firma_servidor:
+    file: ./secretos/firma_servidor.pem
+  tls_clave:
+    file: ./secretos/servidor.key

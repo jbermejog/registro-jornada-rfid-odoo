@@ -1,7 +1,8 @@
 # Documentación
 
-Aquí se publicarán:
+- [Protocolo de sincronización diferida](protocolo.md): formatos, secuencias, reglas del servidor y casos de corte.
+- [Modelo de amenazas](modelo-amenazas.md): 28 amenazas STRIDE, cada una con su requisito o aceptada de forma justificada.
+- [Evaluación de impacto en la protección de datos](eipd.md): tratamiento, factores de riesgo y escenarios.
+- [Cabeceras de los ficheros fuente](cabeceras.md).
 
-- el documento del protocolo de sincronización diferida, con sus diagramas de secuencia y el análisis de los casos de corte (objetivo OE2);
-- el modelo de amenazas STRIDE, con cada amenaza asociada a un requisito o justificada como riesgo aceptado;
-- las cabeceras que llevan los ficheros fuente ([cabeceras.md](cabeceras.md)).
+

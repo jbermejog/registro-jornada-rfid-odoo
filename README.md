@@ -8,9 +8,9 @@
 
 Sistema de registro de jornada para sectores sin centro de trabajo fijo (construcción, limpieza de instalaciones, mantenimiento). Un dispositivo portátil de empresa registra los fichajes sin conexión y los entrega más tarde a Odoo con integridad verificable.
 
-- **Dispositivo.** ESP32-S3 con lector NFC y reloj de tiempo real. Lee tarjetas con autenticación criptográfica (MIFARE DESFire EV3 o NTAG 424 DNA) y guarda cada fichaje cifrado, con la hora del reloj interno, un número de secuencia y un hash que lo encadena con el anterior.
-- **Sincronización diferida.** Cuando el dispositivo vuelve a las instalaciones y detecta la red de la empresa, envía el lote por un canal autenticado sobre TLS.
-- **Módulo de Odoo.** Verifica la secuencia y el encadenado, descarta los duplicados y crea las asistencias en `hr_attendance`.
+- **Dispositivo.** ESP32-S3 con lector NFC y reloj de tiempo real. Lee tarjetas MIFARE DESFire EV3 con autenticación criptográfica (NTAG 424 DNA queda como contingencia) y guarda cada fichaje cifrado, con la hora del reloj interno, un número de secuencia y un hash que lo encadena con el anterior.
+- **Sincronización diferida.** Cuando el dispositivo vuelve a las instalaciones y detecta la red de la empresa, envía el lote firmado con ECDSA P-256 sobre TLS 1.3. Solo borra los fichajes tras un acuse firmado por el servidor.
+- **Módulo de Odoo.** Funciona sobre Odoo Community 20. Verifica la firma, la secuencia y el encadenado, descarta los duplicados y crea las asistencias en `hr_attendance`. Los lotes que no enlazan quedan en cuarentena.
 
 El diseño prescinde de la biometría y no requiere ningún dispositivo propiedad de la persona trabajadora.
 
@@ -20,9 +20,9 @@ En desarrollo. El calendario sigue las tres entregas del TFG:
 
 | Fase | Contenido | Estado |
 |---|---|---|
-| 1 | Requisitos, matriz de trazabilidad y diseño de la arquitectura | En curso |
-| 2 | Protocolo, modelo de amenazas, firmware y módulo de Odoo | Pendiente |
-| 3 | Banco de pruebas, prueba de usabilidad y publicación de la versión evaluada | Pendiente |
+| 1 | Requisitos, matriz de trazabilidad y diseño de la arquitectura | Completada |
+| 2 | Protocolo, modelo de amenazas, evaluación de impacto y flujo mínimo de firmware y módulo de Odoo | En curso |
+| 3 | Arranque seguro, cifrado de flash, firma poscuántica, banco de pruebas, prueba de usabilidad y publicación de la versión evaluada | Pendiente |
 
 ## Estructura del repositorio
 
@@ -30,8 +30,12 @@ En desarrollo. El calendario sigue las tres entregas del TFG:
 |---|---|
 | `firmware/` | Firmware del dispositivo, en C sobre ESP-IDF |
 | `odoo/` | Módulo de Odoo en Python |
-| `banco-pruebas/` | Banco de pruebas de fiabilidad e integridad (cortes de red y de alimentación) |
-| `docs/` | Documento del protocolo, modelo de amenazas y cabeceras de los ficheros fuente |
+| `banco-pruebas/` | Modelo del protocolo y banco de pruebas de fiabilidad e integridad |
+| `docs/` | [Protocolo](docs/protocolo.md), [modelo de amenazas](docs/modelo-amenazas.md), [evaluación de impacto](docs/eipd.md) y cabeceras de los ficheros fuente |
+
+## Aviso
+
+Hasta completar la fase 3, la memoria del dispositivo no está cifrada. Usa solo claves, tarjetas y datos de ensayo.
 
 ## Desarrollo seguro
 
@@ -45,4 +49,8 @@ Cualquier componente de terceros que se incorpore se indicará en este fichero c
 
 ## Componentes de terceros
 
-Ninguno por ahora.
+| Componente | Uso | Licencia |
+|---|---|---|
+| [cryptography](https://github.com/pyca/cryptography) | Dependencia del modelo del protocolo. No se incluye en el repositorio | Apache-2.0 o BSD-3-Clause |
+
+

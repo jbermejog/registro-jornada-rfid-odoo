@@ -29,3 +29,10 @@ keys/
 .vscode/
 .idea/
 .DS_Store
+
+# Secretos y certificados de ensayo
+odoo/secretos/
+
+
+# Archivos que pueden contener licencias usados como referencia para el desarrollo de Odoo
+*.pdf
