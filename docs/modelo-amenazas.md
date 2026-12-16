@@ -63,7 +63,7 @@ Estados: **M2** se mitiga en la fase 2, **M3** se mitiga en la fase 3, **R** rie
 | Id | Amenaza | Atacante | Tratamiento | Requisito | Estado |
 |---|---|---|---|---|---|
 | AM-13 | Una persona niega haber fichado | T | Tarjeta autenticada y registro firmado. No prueba quién llevaba la tarjeta | RF-03, RF-12 | R |
-| AM-14 | La empresa niega haber recibido un lote o lo borra | A | El dispositivo conserva los acuses firmados. Se pierde la prueba si la empresa destruye el dispositivo | RF-07, RF-08 | R |
+| AM-14 | La empresa niega haber recibido un lote o lo borra | A | El dispositivo conserva el último acuse firmado, que cubre toda la cadena anterior. Se pierde la prueba si la empresa destruye el dispositivo | RF-07, RF-08 | R |
 | AM-15 | Se resuelve una cuarentena sin dejar rastro | A | Permiso propio, motivo obligatorio y auditoría | RF-08 | M2 |
 
 ### Revelación de información
@@ -81,7 +81,7 @@ Estados: **M2** se mitiga en la fase 2, **M3** se mitiga en la fase 3, **R** rie
 | Id | Amenaza | Atacante | Tratamiento | Requisito | Estado |
 |---|---|---|---|---|---|
 | AM-21 | Se llena la memoria por falta de sincronización | T | Un megabyte guarda unos 10.000 registros. Aviso en pantalla al 80 % | RF-02, RF-10 | M2 |
-| AM-22 | Se envían lotes basura al servidor | E | Tamaño máximo, verificación de firma antes de guardar y límite de peticiones en nginx | RNF-11 | M3 |
+| AM-22 | Se envían lotes basura al servidor | E | Tamaño máximo, verificación de firma antes de guardar y límite de peticiones en nginx | RNF-11 | M2 |
 | AM-23 | Se bloquea la red WiFi | E | El dispositivo conserva los fichajes y reintenta | RF-02, RF-07 | M2 |
 | AM-24 | Avería, pérdida o robo con fichajes sin sincronizar | L | Sincronización diaria, que limita la pérdida a una jornada | RF-06 | R |
 

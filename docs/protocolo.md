@@ -21,13 +21,15 @@ El protocolo lleva los fichajes desde el dispositivo hasta Odoo aunque pasen hor
 | Pública del dispositivo | Odoo | Verificar los lotes |
 | Privada del servidor, ECDSA P-256 | Secreto de Docker, fuera de PostgreSQL | Firmar acuses y configuración |
 | Pública del servidor y certificado de la CA | Dispositivo, cargados en el alta | Verificar acuses y autenticar TLS |
-| Seudonimización, HMAC-SHA-256 | Dispositivo y Odoo | Ocultar el identificador de la tarjeta (RNF-07) |
+| Seudonimización, 32 bytes aleatorios | Dispositivo y Odoo | Ocultar el identificador de la tarjeta (RNF-07) |
 
 La clave del servidor queda fuera de la base de datos para que no viaje en sus copias de seguridad. En el alta, la pantalla muestra la huella de la clave pública del dispositivo y el administrador la compara con la que registra Odoo.
 
+**Codificación.** La clave pública ocupa 65 bytes, `0x04 || X || Y`, y quien la recibe comprueba que el punto pertenece a la curva. La firma ECDSA ocupa 64 bytes, `r || s`. El identificador de clave son los 8 primeros bytes de SHA-256 de la clave pública y solo sirve para elegirla. La huella que se compara en el alta es el SHA-256 completo, de 32 bytes.
+
 ## 3. Formatos
 
-Los campos son binarios, de longitud fija y con el byte más significativo primero. Así el firmware en C y el módulo en Python calculan el hash sobre los mismos bytes. Las horas son segundos UTC, lo que evita ambigüedades en el cambio de horario.
+Los campos son binarios, de longitud fija y con el byte más significativo primero. Así el firmware en C y el módulo en Python calculan el hash sobre los mismos bytes. Las horas son segundos UTC en enteros de 64 bits con signo, lo que evita ambigüedades en el cambio de horario. En todo mensaje se rechazan los bytes sobrantes.
 
 ### 3.1. Registro (67 bytes)
 
@@ -38,10 +40,18 @@ Los campos son binarios, de longitud fija y con el byte más significativo prime
 | dispositivo | 16 | Identificador del dispositivo |
 | secuencia | 8 | Empieza en 1 y nunca se reinicia |
 | hora | 8 | Hora del RTC |
-| tarjeta | 32 | HMAC-SHA-256 del identificador, o ceros si la clase es 2 |
-| tipo | 1 | Fichaje: 1 entrada, 2 salida. Incidencia: código |
+| tarjeta | 32 | Seudónimo de la tarjeta, o ceros si la clase es 2 |
+| tipo | 1 | Fichaje: 1 entrada, 2 salida. Incidencia: 1 parada del reloj, 2 ajuste de hora, 3 reinicio |
 
-Las incidencias técnicas son parada del reloj, ajuste de hora y reinicio. Ocupan su lugar en la cadena, no contienen datos personales y permiten que el fichaje conserve solo los cinco campos de RF-01.
+```
+seudónimo = HMAC-SHA-256(clave de seudonimización, "SEUD1" || UID)
+```
+
+El UID son los 7 bytes que devuelve `GetCardUID` después de autenticar la tarjeta.
+
+**Campos válidos.** Un fichaje tiene tipo 1 o 2 y tarjeta distinta de ceros. Una incidencia tiene código de 1 a 3 y tarjeta a ceros. La hora está entre el 1/1/2026 y la del servidor más 120 s.
+
+Las incidencias técnicas ocupan su lugar en la cadena, no contienen datos personales y permiten que el fichaje conserve solo los cinco campos de RF-01.
 
 ### 3.2. Cadena
 
@@ -50,7 +60,7 @@ h(0) = SHA-256("GEN1" || dispositivo || clave pública del dispositivo)
 h(i) = SHA-256("REG1" || h(i-1) || registro(i))
 ```
 
-Los prefijos impiden que un hash calculado para un uso sirva para otro.
+La clave pública entra con sus 65 bytes. Los prefijos impiden que un hash calculado para un uso sirva para otro.
 
 ### 3.3. Cierre de lote (190 bytes)
 
@@ -69,11 +79,11 @@ Los prefijos impiden que un hash calculado para un uso sirva para otro.
 | último acuse | 8 + 32 | Secuencia y hash del último acuse recibido |
 | reto | 32 | Valor aleatorio que envió el servidor |
 
-El mensaje completo contiene el cierre, sus firmas, los registros y el último acuse. Un lote de 200 fichajes ocupa unos 13,7 kB con ECDSA.
+La hora del cierre se valida como la de los registros, y antes de calcular el desfase.
 
 ### 3.4. Acuse (123 bytes)
 
-Contiene la marca «ACUS», versión, conjunto de algoritmos, dispositivo, rango de secuencias, número de registros, hash final, estado (1 aceptado, 2 en cuarentena), hora del servidor, desfase medido y reto. Lo firma el servidor.
+Contiene la marca «ACUS», versión, conjunto de algoritmos, dispositivo, rango de secuencias, número de registros, hash final, estado (1 aceptado, 2 en cuarentena), hora del servidor, desfase medido y reto. Lo firma el servidor. El desfase es la hora del servidor menos la del dispositivo, y vale 0 si la hora del cierre no es válida.
 
 ### 3.5. Firmas y algoritmos
 
@@ -82,7 +92,35 @@ Contiene la marca «ACUS», versión, conjunto de algoritmos, dispositivo, rango
 | 1 | ECDSA P-256 con SHA-256 | 2 |
 | 2 | ECDSA P-256 y ML-DSA | 3 |
 
-Cada firma viaja con el identificador de su algoritmo, el identificador de su clave y su longitud. En el conjunto 2 **deben ser válidas las dos**. El conjunto va dentro de los bytes firmados y Odoo guarda el mínimo exigido a cada dispositivo, de modo que nadie puede retirar la firma poscuántica sin que se note.
+| Algoritmo | Firma | Bytes |
+|---|---|---|
+| 0 | No válido | |
+| 1 | ECDSA P-256 con SHA-256 | 64 |
+| 2 | ML-DSA-65, reservado | 3.309 |
+| 3 | ML-DSA-87, reservado | 4.627 |
+
+Se exigen exactamente las firmas del conjunto, sin repetir y cada una con su longitud. En el conjunto 2 **deben ser válidas las dos**. El conjunto va dentro de los bytes firmados y Odoo guarda el mínimo exigido a cada dispositivo, de modo que nadie puede retirar la firma poscuántica sin que se note.
+
+### 3.6. Mensajes
+
+Los campos van seguidos, sin separadores. Una lista de firmas es su número (1 byte) y, por cada una, algoritmo (1), identificador de clave (8), longitud (2) y firma.
+
+| Mensaje | Contenido | Bytes |
+|---|---|---|
+| Petición `/sesion` | «SESI» (4), versión (1), dispositivo (16) | 21 |
+| Respuesta `/sesion` | «RETO» (4), versión (1), reto (32) | 37 |
+| Petición `/lote` | Cierre (190), firmas, registros (67 cada uno), hay acuse previo (1) y, si vale 1, acuse (123) y sus firmas | 13.866 con 200 registros |
+| Respuesta `/lote` | Acuse (123), firmas y hay configuración (1) | 200 |
+
+Los tamaños corresponden al conjunto 1. Los errores llevan solo el código HTTP. El dispositivo borra únicamente con un acuse verificado, nunca por el código recibido.
+
+**Límite de peticiones.** nginx admite 10 por minuto y por IP entre `/sesion` y `/lote`, y responde 429 al superarlo. El dispositivo conserva los registros y reintenta más tarde.
+
+**Reto.** Queda ligado al dispositivo que lo pidió, caduca a los 5 minutos y sirve una vez. Cada dispositivo puede tener 100 vivos. Al pedir otro se descarta el más antiguo. Un dispositivo sin alta o revocado recibe un 403 y no se guarda reto.
+
+**Configuración (RF-13).** Un bloque «CONF» de 144 bytes, firmado por el servidor y con un número siempre creciente, que se implementa en la fase 3. Irá en todas las respuestas 200, y el dispositivo conservará la red anterior hasta sincronizar con la nueva. En la fase 2 el byte «hay configuración» vale 0 y el dispositivo rechaza cualquier otro valor.
+
+Hay mensajes completos de ejemplo en [`banco-pruebas/vectores/v1.json`](../banco-pruebas/vectores/v1.json).
 
 ## 4. Secuencias
 
@@ -114,11 +152,11 @@ sequenceDiagram
     S-->>D: Reto de un solo uso
     D->>D: Forma el cierre con el reto y lo firma
     D->>S: POST /lote con cierre, firmas, registros y último acuse
-    S->>S: Comprueba reto, firmas, cadena y secuencia
+    S->>S: Comprueba firmas, reto, secuencia y cadena
     S->>S: Calcula el desfase y firma el acuse
     S->>B: Una transacción con registros, auditoría y acuse
     B-->>S: Confirmada
-    S-->>D: Acuse firmado y configuración
+    S-->>D: Acuse firmado
     D->>D: Verifica la firma y guarda el acuse
     D->>D: Borra los registros acusados
     D->>D: Ajusta el reloj y anota la incidencia
@@ -147,28 +185,38 @@ El servidor aplica las comprobaciones en este orden y se detiene en la primera q
 
 | Situación | Asistencias | Acuse | El dispositivo borra | Incidencia |
 |---|---|---|---|---|
-| Reto caducado o ya usado | No | No | No | No, pide otro |
-| Firma no válida o dispositivo no registrado | No | No | No | Sí |
+| Firma no válida o dispositivo no registrado | No | No | No | Sí, agrupada por dispositivo y hora |
 | Dispositivo revocado | No | No | No | Sí, guarda el lote como evidencia |
+| Reto caducado, ya usado o de otro dispositivo | No | No | No | No, pide otro |
 | Lote ya recibido | Sin cambios | El mismo | Sí | No |
+| Último acuse con firma rota, o ausente si el cierre declara uno | No | No | No | Sí |
 | Los registros no coinciden con el cierre | No | No | No | Sí, con la posición del fallo |
-| Lote que solapa con lo ya recibido y coincide | Solo los nuevos | Aceptado | Sí | No |
+| Campo no válido en un registro o en la hora del cierre | No | Cuarentena | Sí | Sí |
+| Acuse válido con secuencia mayor que la de Odoo | No | Cuarentena | Sí | Sí, posible copia antigua |
 | Hueco de secuencia | No | Cuarentena | Sí | Sí |
 | Cadena distinta de la almacenada | No | Cuarentena | Sí | Sí |
-| Acuse válido con secuencia mayor que la de Odoo | No | Cuarentena | Sí | Sí, posible copia antigua |
+| Lote que solapa con lo ya recibido y coincide | Solo los nuevos | Aceptado | Sí | No |
 | Todo correcto | Sí | Aceptado | Sí | No |
+
+**Firma antes que reto.** Así un tercero no puede gastar retos con lotes falsos. Las incidencias de firma no válida llevan un contador y no guardan el cuerpo del mensaje. Las de dispositivos no registrados se agrupan juntas.
+
+**Campo no válido.** Se comprueba cuando firma, reto, número, secuencia, dispositivo y hash final ya son correctos. Lo recibido es entonces lo que envió el dispositivo, y reenviarlo no lo arreglaría.
+
+**Lote repetido.** Se reconoce por dispositivo, última secuencia y hash final, solo entre los lotes acusados. Un lote atrasado que otro posterior ya contiene cuenta como solape: si coincide se acepta, y las posiciones no retroceden.
 
 **Cuarentena con y sin acuse.** Si los registros no coinciden con el cierre firmado, lo recibido no es lo que envió el dispositivo. Acusarlo haría borrar la única copia buena, así que Odoo guarda la evidencia, no acusa y el dispositivo reintenta. Al tercer fallo la pantalla muestra error y los datos se extraen por el puerto serie.
 
-**Después de una cuarentena.** Los lotes siguientes enlazan con el último custodiado y quedan también en cuarentena. Un responsable la resuelve con un motivo escrito, que se guarda en la auditoría, y entonces se crean las asistencias.
+**Después de una cuarentena.** El servidor guarda dos posiciones por dispositivo, la última aceptada y la última custodiada, con su secuencia y su hash. Los lotes nuevos se comparan con la custodiada, y quedan también en cuarentena mientras haya lotes sin resolver.
 
-**Orden de custodia.** El servidor guarda los registros en cuarentena antes de firmar el acuse, porque ese acuse autoriza al dispositivo a borrarlos.
+**Orden de custodia.** El servidor guarda el mensaje completo del lote antes de firmar el acuse, porque ese acuse autoriza al dispositivo a borrar los registros.
 
 **Acuse reenviado.** El dispositivo lo acepta aunque contenga un reto anterior, si coinciden la firma, el dispositivo, la secuencia y el hash.
 
-**Resolución.** Requiere un permiso propio, distinto del de administrador de Odoo.
+**Resolución.** Requiere un permiso propio, distinto del de administrador de Odoo, y un motivo escrito que se guarda en la auditoría. Se hace lote a lote y en orden de llegada. Una secuencia nueva se registra y crea la asistencia, una idéntica no cambia nada y una conflictiva se queda en el lote sin tocar el registro original. El responsable decide si corrige la asistencia.
 
-**Registro legal.** Los registros recibidos se guardan en un modelo propio que solo admite inserciones. `hr.attendance` se genera a partir de él. Si alguien corrige una asistencia, el registro original permanece.
+**Tras una cadena distinta.** El dispositivo sigue en cuarentena hasta darlo de alta con otro identificador y otra clave. Antes sincroniza lo pendiente.
+
+**Registro legal.** Los registros aceptados se guardan en un modelo propio que solo admite inserciones, con dispositivo y secuencia únicos. `hr.attendance` se genera a partir de él. Si alguien corrige una asistencia, el registro original permanece.
 
 ## 6. Casos de corte
 
@@ -201,4 +249,6 @@ La lógica se ha comprobado con el modelo de [`banco-pruebas/modelo`](../banco-p
 | Cortes y lotes alterados | 10.823 cortes y 5.871 lotes alterados | 0 aceptados, 0 perdidos |
 | Cuarentena con cortes | 5.274 cortes | Todos los registros conservados, 0 asistencias creadas |
 
-**Límites.** Comprueba las reglas, no el sistema construido. No cubre el fallo físico de la flash, TLS, ML-DSA, el ajuste del reloj, la revocación ni los puntos de corte 2 y 10.
+El banco comprueba además la validación de campos, el orden entre firma y reto, los límites del reto, la resolución de cuarentenas y los vectores. Un registro custodiado en un lote no cuenta como perdido.
+
+**Límites.** Comprueba las reglas, no el sistema construido. No cubre el análisis de los mensajes completos, el fallo físico de la flash, TLS, ML-DSA, el ajuste del reloj, la revocación ni los puntos de corte 2 y 10.
