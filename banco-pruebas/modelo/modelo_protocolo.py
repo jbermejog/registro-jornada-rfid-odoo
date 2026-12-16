@@ -19,16 +19,22 @@ seguro ni durable.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import os
 import struct
 import threading
 import time
+from collections import Counter
 from dataclasses import dataclass
 from typing import Callable, Optional, Sequence
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric.utils import (
+    decode_dss_signature,
+    encode_dss_signature,
+)
 
 # ---------------------------------------------------------------------------
 # Constantes del protocolo y formatos binarios (big-endian).
@@ -39,16 +45,23 @@ SUITE = 1
 MAGIC_RECORD = b"REG1"
 MAGIC_BATCH = b"LOTE"
 MAGIC_ACK = b"ACUS"
+MAGIC_PSEUDONYM = b"SEUD1"
 STATUS_OK = 1
 STATUS_QUARANTINE = 2
 RECORD_CLASS_CHECKIN = 1
 RECORD_CLASS_INCIDENT = 2
-VALID_RECORD_CLASSES = frozenset({RECORD_CLASS_CHECKIN, RECORD_CLASS_INCIDENT})
+VALID_KINDS = {RECORD_CLASS_CHECKIN: (1, 2), RECORD_CLASS_INCIDENT: (1, 2, 3)}
+MIN_TIMESTAMP = 1_767_225_600
+MAX_CLOCK_AHEAD_SECONDS = 120
 DEFAULT_NONCE_TTL_SECONDS = 300.0
+MAX_LIVE_NONCES = 100
 ZERO_HASH = bytes(32)
 NONCE_SIZE = 32
 DEVICE_ID_SIZE = 16
 HASH_SIZE = 32
+PUBLIC_KEY_SIZE = 65
+SIGNATURE_SIZE = 64
+UID_SIZE = 7
 MAX_BATCH_RECORDS = 10_000  # límite defensivo; ajustar a la capacidad real.
 
 RECORD = struct.Struct(">BB16sQq32sB")
@@ -81,6 +94,17 @@ class BatchEnvelope:
     nonce: bytes
 
 
+@dataclass
+class QuarantinedBatch:
+    """Lote custodiado. ``resolution`` guarda el motivo escrito al resolverlo."""
+
+    envelope: BatchEnvelope
+    raw: bytes
+    signature: bytes
+    records: tuple[bytes, ...]
+    resolution: Optional[str] = None
+
+
 @dataclass(frozen=True)
 class Acknowledgement:
     """Acuse firmado por el servidor, serializado en el formato A."""
@@ -109,26 +133,69 @@ def generate_key() -> ec.EllipticCurvePrivateKey:
     return ec.generate_private_key(ec.SECP256R1())
 
 
-def public_key_der(public_key: ec.EllipticCurvePublicKey) -> bytes:
-    """Serializa la clave pública como SubjectPublicKeyInfo DER."""
+def public_key_bytes(public_key: ec.EllipticCurvePublicKey) -> bytes:
+    """Serializa la clave pública como punto sin comprimir, 0x04 || X || Y."""
     return public_key.public_bytes(
-        serialization.Encoding.DER,
-        serialization.PublicFormat.SubjectPublicKeyInfo,
+        serialization.Encoding.X962,
+        serialization.PublicFormat.UncompressedPoint,
     )
 
 
+def load_public_key(raw: bytes) -> ec.EllipticCurvePublicKey:
+    """Carga una clave de 65 bytes y comprueba que el punto está en la curva."""
+    if len(raw) != PUBLIC_KEY_SIZE:
+        raise ProtocolError("Longitud inválida para clave pública")
+    try:
+        return ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), raw)
+    except ValueError as exc:
+        raise ProtocolError("Clave pública inválida") from exc
+
+
+def key_id(public_key: ec.EllipticCurvePublicKey) -> bytes:
+    """Devuelve los 8 primeros bytes de SHA-256 de la clave pública."""
+    return sha256(public_key_bytes(public_key))[:8]
+
+
+def card_pseudonym(key: bytes, uid: bytes) -> bytes:
+    """Calcula el seudónimo de una tarjeta a partir de su UID de 7 bytes."""
+    if len(uid) != UID_SIZE:
+        raise ProtocolError("Longitud inválida para UID")
+    return hmac.digest(key, MAGIC_PSEUDONYM + uid, "sha256")
+
+
 def sign(private_key: ec.EllipticCurvePrivateKey, message: bytes) -> bytes:
-    """Firma un mensaje con ECDSA/SHA-256."""
-    return private_key.sign(message, ec.ECDSA(hashes.SHA256()))
+    """Firma con ECDSA/SHA-256 y devuelve r || s, 64 bytes."""
+    r, s = decode_dss_signature(private_key.sign(message, ec.ECDSA(hashes.SHA256())))
+    return r.to_bytes(32, "big") + s.to_bytes(32, "big")
 
 
 def verify(public_key: ec.EllipticCurvePublicKey, signature: bytes, message: bytes) -> bool:
-    """Verifica una firma; una firma inválida nunca se propaga como excepción."""
-    try:
-        public_key.verify(signature, message, ec.ECDSA(hashes.SHA256()))
-        return True
-    except (InvalidSignature, ValueError, TypeError):
+    """Verifica una firma r || s de 64 bytes."""
+    if len(signature) != SIGNATURE_SIZE:
         return False
+    der = encode_dss_signature(int.from_bytes(signature[:32], "big"),
+                               int.from_bytes(signature[32:], "big"))
+    try:
+        public_key.verify(der, message, ec.ECDSA(hashes.SHA256()))
+        return True
+    except InvalidSignature:
+        return False
+
+
+def valid_timestamp(timestamp: int, server_time: int) -> bool:
+    """Comprueba que la hora está entre el 1/1/2026 y la del servidor más 120 s."""
+    return MIN_TIMESTAMP <= timestamp <= server_time + MAX_CLOCK_AHEAD_SECONDS
+
+
+def valid_fields(record: tuple, server_time: int) -> bool:
+    """Valida versión, clase, tipo, tarjeta y hora de un registro."""
+    version, record_class, _, _, timestamp, card, kind = record
+    return (
+        version == VERSION
+        and kind in VALID_KINDS.get(record_class, ())
+        and (card == ZERO_HASH) == (record_class == RECORD_CLASS_INCIDENT)
+        and valid_timestamp(timestamp, server_time)
+    )
 
 
 def _unpack_exact(layout: struct.Struct, raw: bytes, label: str) -> tuple:
@@ -151,27 +218,32 @@ class Server:
     En producción, debe sustituirse/complementarse con transacciones en BBDD.
     """
 
-    def __init__(self, nonce_ttl_seconds: float = DEFAULT_NONCE_TTL_SECONDS) -> None:
+    def __init__(
+        self,
+        nonce_ttl_seconds: float = DEFAULT_NONCE_TTL_SECONDS,
+        private_key: Optional[ec.EllipticCurvePrivateKey] = None,
+    ) -> None:
         """Inicializa el servidor con caducidad para los retos."""
         if nonce_ttl_seconds <= 0:
             raise ValueError("nonce_ttl_seconds debe ser positivo")
         self.nonce_ttl_seconds = float(nonce_ttl_seconds)
-        self._private_key = generate_key()
+        self._private_key = private_key or generate_key()
         self.public_key = self._private_key.public_key()
         self.devices: dict[bytes, ec.EllipticCurvePublicKey] = {}
         self.events: dict[tuple[bytes, int], bytes] = {}
-        # Custodia separada para registros íntegros aún no publicables.
-        self.quarantine_records: dict[tuple[bytes, int], bytes] = {}
+        self.quarantine: list[QuarantinedBatch] = []
         self.acknowledgements: dict[tuple[bytes, int, bytes], Acknowledgement] = {}
-        self.heads: dict[bytes, tuple[int, bytes]] = {}
-        self.quarantined: set[bytes] = set()
+        self.accepted: dict[bytes, tuple[int, bytes]] = {}
+        self.custodied: dict[bytes, tuple[int, bytes]] = {}
+        self.chain: dict[tuple[bytes, int], bytes] = {}
+        self.forked: set[bytes] = set()
         self.incidents: list[str] = []
-        # nonce -> instante monotónico de emisión.
-        self._nonces: dict[bytes, float] = {}
+        self.signature_failures: Counter = Counter()
+        self._nonces: dict[bytes, tuple[bytes, float]] = {}
         self._lock = threading.RLock()
 
-    def register_device(self, device_id: bytes, public_key: ec.EllipticCurvePublicKey) -> None:
-        """Registra un dispositivo y crea su hash génesis.
+    def register_device(self, device_id: bytes, public_key: bytes) -> None:
+        """Registra un dispositivo con su clave de 65 bytes y crea su hash génesis.
 
         El identificador es inmutable: volver a registrar uno existente con otra
         clave debe tratarse como una operación administrativa explícita.
@@ -181,24 +253,68 @@ class Server:
         with self._lock:
             if device_id in self.devices:
                 raise ProtocolError("El dispositivo ya está registrado")
-            self.devices[device_id] = public_key
-            self.heads[device_id] = (0, sha256(b"GEN1", device_id, public_key_der(public_key)))
+            self.devices[device_id] = load_public_key(public_key)
+            genesis = (0, sha256(b"GEN1", device_id, public_key))
+            self.accepted[device_id] = genesis
+            self.custodied[device_id] = genesis
 
-    def create_session(self) -> bytes:
-        """Emite un reto aleatorio de un solo uso con caducidad configurada."""
-        nonce = os.urandom(NONCE_SIZE)
+    def create_session(self, device_id: bytes) -> bytes:
+        """Emite un reto de un solo uso ligado al dispositivo.
+
+        Al llegar al máximo de retos vivos se descarta el más antiguo.
+        """
         with self._lock:
+            if device_id not in self.devices:
+                raise ProtocolError("Dispositivo no registrado")
             self._purge_expired_nonces()
-            self._nonces[nonce] = time.monotonic()
+            live = [nonce for nonce, (owner, _) in self._nonces.items() if owner == device_id]
+            if len(live) >= MAX_LIVE_NONCES:
+                del self._nonces[live[0]]
+            nonce = os.urandom(NONCE_SIZE)
+            self._nonces[nonce] = (device_id, time.monotonic())
         return nonce
 
-    def _purge_expired_nonces(self, now: Optional[float] = None) -> None:
+    def _purge_expired_nonces(self) -> None:
         """Elimina retos caducados; debe invocarse manteniendo ``_lock``."""
-        current = time.monotonic() if now is None else now
-        expiry = current - self.nonce_ttl_seconds
-        for nonce, issued_at in list(self._nonces.items()):
-            if issued_at <= expiry:
-                del self._nonces[nonce]
+        expiry = time.monotonic() - self.nonce_ttl_seconds
+        self._nonces = {nonce: entry for nonce, entry in self._nonces.items()
+                        if entry[1] > expiry}
+
+    def _consume_nonce(self, nonce: bytes, device_id: bytes) -> bool:
+        """Consume el reto si está vivo y pertenece al dispositivo."""
+        self._purge_expired_nonces()
+        if self._nonces.get(nonce, (None,))[0] != device_id:
+            return False
+        del self._nonces[nonce]
+        return True
+
+    def in_quarantine(self, device_id: bytes) -> bool:
+        """Indica si el dispositivo tiene lotes sin resolver o una cadena distinta."""
+        return device_id in self.forked or any(
+            batch.envelope.device_id == device_id and batch.resolution is None
+            for batch in self.quarantine)
+
+    def resolve_quarantine(self, device_id: bytes, reason: str) -> list[int]:
+        """Resuelve el lote pendiente más antiguo y devuelve las secuencias en conflicto.
+
+        Las secuencias nuevas se registran, las idénticas no cambian nada y las
+        conflictivas se quedan en el lote sin tocar el registro original.
+        """
+        if not reason.strip():
+            raise ValueError("La resolución exige un motivo escrito")
+        with self._lock:
+            batch = next((item for item in self.quarantine
+                          if item.envelope.device_id == device_id and item.resolution is None), None)
+            if batch is None:
+                raise ProtocolError("No hay lotes pendientes de resolver")
+            conflicts = []
+            for sequence, raw in enumerate(batch.records, batch.envelope.first_seq):
+                if self.events.setdefault((device_id, sequence), raw) != raw:
+                    conflicts.append(sequence)
+            if not conflicts and batch.envelope.last_seq > self.accepted[device_id][0]:
+                self.accepted[device_id] = (batch.envelope.last_seq, batch.envelope.final_hash)
+            batch.resolution = reason
+            return conflicts
 
     def _parse_batch(self, raw: bytes) -> BatchEnvelope:
         fields = _unpack_exact(BATCH, raw, "lote")
@@ -256,9 +372,9 @@ class Server:
     ) -> tuple[str, Optional[Acknowledgement]]:
         """Valida y procesa un lote de forma idempotente.
 
-        Los mensajes mal formados se rechazan antes de mutar el estado. El nonce
-        solo se consume después de autenticar la firma, evitando que un tercero
-        pueda invalidar sesiones enviando sobres falsificados.
+        La firma se comprueba antes que el reto, para que un tercero no pueda
+        gastar retos con lotes falsos. Un lote en cuarentena se custodia antes
+        de firmar su acuse, porque ese acuse autoriza a borrar los registros.
         """
         try:
             batch = self._parse_batch(raw_batch)
@@ -268,27 +384,21 @@ class Server:
             return "no_integro", None
 
         with self._lock:
-            public_key = self.devices.get(batch.device_id)
+            device_id = batch.device_id
+            public_key = self.devices.get(device_id)
             if public_key is None or not verify(public_key, signature, raw_batch):
-                self.incidents.append("firma")
+                known_device = device_id if public_key else None
+                self.signature_failures[known_device, server_time // 3600] += 1
                 return "firma", None
 
-            # Cada envío autenticado consume su reto, incluso si es un lote
-            # repetido. Así los reintentos no dejan retos huérfanos acumulados.
-            now_monotonic = time.monotonic()
-            self._purge_expired_nonces(now_monotonic)
-            issued_at = self._nonces.get(batch.nonce)
-            if issued_at is None or now_monotonic - issued_at > self.nonce_ttl_seconds:
-                self._nonces.pop(batch.nonce, None)
+            if not self._consume_nonce(batch.nonce, device_id):
                 return "nonce", None
-            del self._nonces[batch.nonce]
 
-            # Idempotencia: devolver el acuse original; su nonce es histórico.
-            duplicate_key = (batch.device_id, batch.last_seq, batch.final_hash)
+            duplicate_key = (device_id, batch.last_seq, batch.final_hash)
             if duplicate_key in self.acknowledgements:
                 return "repetido", self.acknowledgements[duplicate_key]
 
-            if not self._validate_previous_ack(batch.device_id, previous_ack, batch):
+            if not self._validate_previous_ack(device_id, previous_ack, batch):
                 self.incidents.append("acuse_previo")
                 return "no_integro", None
 
@@ -296,87 +406,69 @@ class Server:
                 self.incidents.append("truncado")
                 return "no_integro", None
 
-            current_seq, current_hash = self.heads[batch.device_id]
             calculated_hash = batch.previous_hash
             hashes_by_seq = {batch.first_seq - 1: batch.previous_hash}
-            parsed_records: list[tuple[int, bytes]] = []
+            fields_are_valid = valid_timestamp(batch.created_at, server_time)
+            clock_offset = server_time - batch.created_at if fields_are_valid else 0
 
-            # Se validan todos los registros antes de escribir ninguno.
-            for offset, raw_record in enumerate(records):
+            for expected_seq, raw_record in enumerate(records, batch.first_seq):
                 try:
                     fields = _unpack_exact(RECORD, raw_record, "registro")
                 except ProtocolError:
                     self.incidents.append("registro_formato")
                     return "no_integro", None
-                record_version, record_class, record_device, sequence, timestamp, _random, kind = fields
-                expected_seq = batch.first_seq + offset
-                # El segundo byte es la clase funcional: 1 fichaje, 2 incidencia.
-                if (record_version != VERSION
-                        or record_class not in VALID_RECORD_CLASSES
-                        or record_device != batch.device_id or sequence != expected_seq):
+                if fields[2] != device_id or fields[3] != expected_seq:
                     self.incidents.append("secuencia")
                     return "no_integro", None
+                fields_are_valid = fields_are_valid and valid_fields(fields, server_time)
                 calculated_hash = sha256(b"REG1", calculated_hash, raw_record)
-                hashes_by_seq[sequence] = calculated_hash
-                parsed_records.append((sequence, raw_record))
+                hashes_by_seq[expected_seq] = calculated_hash
 
             if calculated_hash != batch.final_hash:
                 self.incidents.append("cadena")
                 return "no_integro", None
 
-            # Detecta huecos y bifurcaciones respecto de la cabeza conocida.
-            reason: Optional[str] = None
-            if batch.first_seq > current_seq + 1:
-                reason = "hueco"
-            elif hashes_by_seq.get(current_seq) != current_hash:
-                reason = "bifurcacion"
+            current_seq, current_hash = self.custodied[device_id]
+            reasons = [] if fields_are_valid else ["campo"]
+            if batch.acknowledged_seq > current_seq:
+                reasons.append("copia_antigua")
+            elif batch.first_seq > current_seq + 1:
+                reasons.append("hueco")
+            elif batch.last_seq < current_seq:
+                if self.chain.get((device_id, batch.last_seq)) != batch.final_hash:
+                    reasons.append("bifurcacion")
+            elif hashes_by_seq[current_seq] != current_hash:
+                reasons.append("bifurcacion")
+            forked = "bifurcacion" in reasons
+            advances = forked or batch.last_seq > current_seq
 
             if interruption == "antes_commit":
                 raise SimulatedInterruption("Interrupción antes de confirmar el lote")
 
-            if reason:
-                self.incidents.append(reason)
-                self.quarantined.add(batch.device_id)
+            self.incidents.extend(reasons)
+            if forked:
+                self.forked.add(device_id)
 
-            status = STATUS_QUARANTINE if batch.device_id in self.quarantined else STATUS_OK
-
-            # Un lote íntegro puede avanzar la cabeza incluso si queda en
-            # cuarentena por discontinuidad; los eventos no se publican.
-            if reason in (None, "hueco"):
-                self.heads[batch.device_id] = (batch.last_seq, batch.final_hash)
-
-            # Prevalidación completa antes de escribir: evita inserciones
-            # parciales si el estado previo contiene una colisión inesperada.
-            collision = any(
-                sequence > current_seq
-                and (batch.device_id, sequence) in self.events
-                and self.events[(batch.device_id, sequence)] != raw_record
-                for sequence, raw_record in parsed_records
-            )
-            if collision:
-                self.quarantined.add(batch.device_id)
-                self.incidents.append("colision_evento")
+            if reasons or self.in_quarantine(device_id):
                 status = STATUS_QUARANTINE
-
-            if status == STATUS_QUARANTINE:
-                # Custodia antes de firmar/devolver el acuse. El dispositivo
-                # puede limpiar su copia local sin provocar pérdida de datos.
-                for sequence, raw_record in parsed_records:
-                    key = (batch.device_id, sequence)
-                    existing = self.quarantine_records.get(key)
-                    if existing is not None and existing != raw_record:
-                        raise ProtocolError("Colisión en almacén de cuarentena")
-                    self.quarantine_records[key] = raw_record
+                self.quarantine.append(
+                    QuarantinedBatch(batch, raw_batch, signature, tuple(records)))
             else:
-                for sequence, raw_record in parsed_records:
-                    if sequence > current_seq:
-                        self.events[(batch.device_id, sequence)] = raw_record
+                status = STATUS_OK
+                for sequence, raw_record in enumerate(records, batch.first_seq):
+                    self.events.setdefault((device_id, sequence), raw_record)
+                if advances:
+                    self.accepted[device_id] = (batch.last_seq, batch.final_hash)
+            if advances:
+                self.custodied[device_id] = (batch.last_seq, batch.final_hash)
+                self.chain.update({(device_id, sequence): value
+                                   for sequence, value in hashes_by_seq.items()})
 
             ack_raw = ACK.pack(
                 MAGIC_ACK, VERSION, SUITE, batch.device_id,
                 batch.first_seq, batch.last_seq, batch.count,
                 batch.final_hash, status, server_time,
-                server_time - batch.created_at, batch.nonce,
+                clock_offset, batch.nonce,
             )
             acknowledgement = Acknowledgement(ack_raw, sign(self._private_key, ack_raw))
             self.acknowledgements[duplicate_key] = acknowledgement
@@ -395,15 +487,20 @@ Mutation = Callable[[bytes, bytes, list[bytes]], tuple[bytes, bytes, list[bytes]
 class Device:
     """Dispositivo que conserva eventos hasta recibir un acuse válido."""
 
-    def __init__(self, server: Server) -> None:
-        self.device_id = os.urandom(DEVICE_ID_SIZE)
-        self._private_key = generate_key()
+    def __init__(
+        self,
+        server: Server,
+        device_id: Optional[bytes] = None,
+        private_key: Optional[ec.EllipticCurvePrivateKey] = None,
+    ) -> None:
+        self.device_id = device_id or os.urandom(DEVICE_ID_SIZE)
+        self._private_key = private_key or generate_key()
         self.server_public_key = server.public_key
-        server.register_device(self.device_id, self._private_key.public_key())
+        public_key = public_key_bytes(self._private_key.public_key())
+        server.register_device(self.device_id, public_key)
         self.records: list[tuple[bytes, bytes]] = []
         self.acknowledgement: Optional[Acknowledgement] = None
-        self.genesis_hash = sha256(b"GEN1", self.device_id,
-                                   public_key_der(self._private_key.public_key()))
+        self.genesis_hash = sha256(b"GEN1", self.device_id, public_key)
         self.boot_counter = 0
         self._lock = threading.RLock()
 
@@ -416,19 +513,20 @@ class Device:
 
     def record_event(
         self, timestamp: int, kind: int, interrupted: bool = False,
-        record_class: int = RECORD_CLASS_CHECKIN,
+        record_class: int = RECORD_CLASS_CHECKIN, card: Optional[bytes] = None,
     ) -> bytes:
         """Añade un evento de clase 1 (fichaje) o 2 (incidencia técnica).
 
         ``kind`` es el subtipo/código del último byte; ``record_class`` ocupa
         el segundo byte del registro, según la definición del protocolo.
+        ``card`` es el seudónimo de la tarjeta; sin él se usa uno aleatorio.
         """
         if not isinstance(timestamp, int) or timestamp < 0:
             raise ValueError("timestamp debe ser un entero no negativo")
-        if not 0 <= kind <= 255:
-            raise ValueError("kind debe estar entre 0 y 255")
-        if record_class not in VALID_RECORD_CLASSES:
-            raise ValueError("record_class debe ser 1 (fichaje) o 2 (incidencia)")
+        if kind not in VALID_KINDS.get(record_class, ()):
+            raise ValueError("Clase o tipo de registro no definidos")
+        if record_class == RECORD_CLASS_INCIDENT:
+            card = ZERO_HASH
         with self._lock:
             if self.records:
                 previous_fields = RECORD.unpack(self.records[-1][0])
@@ -436,7 +534,7 @@ class Device:
             else:
                 sequence, previous_hash = self._base()
             raw = RECORD.pack(VERSION, record_class, self.device_id, sequence + 1,
-                              timestamp, os.urandom(32), kind)
+                              timestamp, card or os.urandom(32), kind)
             if interrupted:
                 raise SimulatedInterruption("Interrupción antes de persistir el evento")
             self.records.append((raw, sha256(b"REG1", previous_hash, raw)))
@@ -463,7 +561,7 @@ class Device:
             if not self.records:
                 return "vacio"
 
-            nonce = server.create_session()
+            nonce = server.create_session(self.device_id)
             if interruption == "sesion":
                 raise SimulatedInterruption("Interrupción tras solicitar sesión")
 
@@ -528,8 +626,8 @@ def run_smoke_test() -> None:
     device = Device(server)
     expected: list[bytes] = []
     for index in range(1, 6):
-        expected.append(device.record_event(index * 60, 1))
-    result = device.synchronize(server, 400)
+        expected.append(device.record_event(MIN_TIMESTAMP + index * 60, 1))
+    result = device.synchronize(server, MIN_TIMESTAMP + 400)
     received = [server.events[(device.device_id, seq)] for seq in sorted(
         sequence for dev_id, sequence in server.events if dev_id == device.device_id
     )]
