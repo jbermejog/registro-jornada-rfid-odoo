@@ -2,7 +2,7 @@
 
 Módulo `registro_jornada_rfid` para Odoo Community 20, en Python, que registra los dispositivos y sus claves, recibe los lotes por un canal autenticado sobre TLS, verifica la firma, la secuencia y el hash encadenado, descarta los duplicados y crea las asistencias en `hr_attendance`. Los registros recibidos se guardan aparte y no se modifican. Se despliega con Docker Compose.
 
-Se desarrolla en la segunda fase del trabajo (objetivo OE4). El manifiesto del módulo declarará `'license': 'LGPL-3'`.
+Se desarrolla en la segunda fase del trabajo (objetivo OE4).
 
 ## Puesta en marcha
 
@@ -21,9 +21,26 @@ docker compose up -d --wait
 
 La segunda orden de Odoo desactiva la regla de tiempo que parte las jornadas de más de ocho horas. Hay que repetirla en cada base de datos nueva.
 
+Instala el módulo con la misma orden que `hr_attendance`, cambiando `-i hr_attendance` por `-i registro_jornada_rfid`.
+
+Los tres grupos «Fichaje RFID» (consultar, gestionar dispositivos y tarjetas, y resolver cuarentenas) se asignan a mano en cada usuario. El administrador no los tiene por defecto.
+
+Si `secretos/` es anterior a la clave de seudonimización, créala sin tocar el resto:
+
+```bash
+openssl rand -hex 32 | tr -d '\n' > secretos/seudonimizacion
+```
+
 Abre `https://localhost:8443`. El usuario inicial es `admin` con contraseña `admin`. **Cámbiala antes de poner otra IP en `ESCUCHA_IP`.** El navegador avisa del certificado porque lo firma una autoridad de ensayo propia, `secretos/ca.crt`, que es la que se fija en el dispositivo.
 
 Las órdenes de Odoo se lanzan con `docker compose run --rm odoo`, no con `exec`, porque `exec` no pasa por el script que carga la conexión con PostgreSQL.
+
+Pruebas del módulo, que comparten los vectores de `banco-pruebas/vectores/`:
+
+```bash
+docker compose run --rm odoo odoo -d registro_jornada -u registro_jornada_rfid \
+  --test-tags /registro_jornada_rfid --stop-after-init
+```
 
 Para borrar la base de datos y empezar de cero: `docker compose down -v`.
 

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Registro de jornada sin conexión con dispositivo RFID portátil integrado en Odoo
+Trabajo Fin de Estudios del Grado en Ingeniería Informática,
+Universidad Internacional de La Rioja (UNIR).
+Copyright (C) 2026 José Javier Bermejo González
+SPDX-License-Identifier: LGPL-3.0-or-later
+-->
+<odoo>
+    <record id="grupo_consulta" model="res.groups">
+        <field name="name">Fichaje RFID: consultar registros</field>
+        <field name="implied_ids" eval="[(4, ref('base.group_user'))]"/>
+    </record>
+    <record id="grupo_dispositivos" model="res.groups">
+        <field name="name">Fichaje RFID: gestionar dispositivos y tarjetas</field>
+        <field name="implied_ids" eval="[(4, ref('grupo_consulta'))]"/>
+    </record>
+    <record id="grupo_cuarentena" model="res.groups">
+        <field name="name">Fichaje RFID: resolver cuarentenas</field>
+        <field name="implied_ids" eval="[(4, ref('grupo_consulta'))]"/>
+    </record>
+</odoo>

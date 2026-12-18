@@ -29,3 +29,20 @@ jobs:
         with:
           enable-cache: false
       - run: uv run --no-project --with cryptography python3 banco_modelo.py
+
+  modulo:
+    name: Módulo de Odoo
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: odoo
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash preparar.sh 127.0.0.1
+      - run: cp .env.example .env
+      - run: >-
+          docker compose run --rm odoo odoo -d registro_jornada -i registro_jornada_rfid
+          --test-tags /registro_jornada_rfid --stop-after-init

@@ -1,0 +1,242 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Registro de jornada sin conexión con dispositivo RFID portátil integrado en Odoo
+Trabajo Fin de Estudios del Grado en Ingeniería Informática,
+Universidad Internacional de La Rioja (UNIR).
+Copyright (C) 2026 José Javier Bermejo González
+SPDX-License-Identifier: LGPL-3.0-or-later
+-->
+<odoo>
+    <record id="dispositivo_lista" model="ir.ui.view">
+        <field name="model">registro.jornada.dispositivo</field>
+        <field name="arch" type="xml">
+            <list decoration-muted="estado == 'revocado'">
+                <field name="name"/>
+                <field name="estado"/>
+                <field name="secuencia_aceptada"/>
+                <field name="secuencia_custodiada"/>
+                <field name="en_cuarentena"/>
+            </list>
+        </field>
+    </record>
+    <record id="dispositivo_formulario" model="ir.ui.view">
+        <field name="model">registro.jornada.dispositivo</field>
+        <field name="arch" type="xml">
+            <form>
+                <sheet>
+                    <group>
+                        <field name="name"/>
+                        <field name="identificador" readonly="id"/>
+                        <field name="clave_publica" readonly="id"/>
+                        <field name="huella"/>
+                        <field name="conjunto_minimo"/>
+                        <field name="estado"/>
+                    </group>
+                    <group string="Cadena">
+                        <field name="secuencia_aceptada"/>
+                        <field name="hash_aceptado"/>
+                        <field name="secuencia_custodiada"/>
+                        <field name="hash_custodiado"/>
+                        <field name="bifurcado"/>
+                        <field name="en_cuarentena"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="dispositivo_accion" model="ir.actions.act_window">
+        <field name="name">Dispositivos</field>
+        <field name="res_model">registro.jornada.dispositivo</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <record id="tarjeta_lista" model="ir.ui.view">
+        <field name="model">registro.jornada.tarjeta</field>
+        <field name="arch" type="xml">
+            <list decoration-muted="fin">
+                <field name="employee_id"/>
+                <field name="inicio"/>
+                <field name="fin"/>
+            </list>
+        </field>
+    </record>
+    <record id="tarjeta_formulario" model="ir.ui.view">
+        <field name="model">registro.jornada.tarjeta</field>
+        <field name="arch" type="xml">
+            <form>
+                <sheet>
+                    <group>
+                        <field name="employee_id" readonly="id"/>
+                        <field name="uid" invisible="id" required="not id"/>
+                        <field name="seudonimo" invisible="not id"/>
+                        <field name="inicio" readonly="id"/>
+                        <field name="fin"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="tarjeta_accion" model="ir.actions.act_window">
+        <field name="name">Tarjetas</field>
+        <field name="res_model">registro.jornada.tarjeta</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <record id="resolucion_formulario" model="ir.ui.view">
+        <field name="model">registro.jornada.resolucion</field>
+        <field name="arch" type="xml">
+            <form>
+                <group>
+                    <field name="lote_id" invisible="not lote_id"/>
+                    <field name="incidencia_id" invisible="not incidencia_id"/>
+                    <field name="motivo"/>
+                </group>
+                <footer>
+                    <button name="action_resuelve" type="object" string="Resolver" class="btn-primary"/>
+                    <button special="cancel" string="Cancelar"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+    <record id="resolucion_accion" model="ir.actions.act_window">
+        <field name="name">Resolver con motivo</field>
+        <field name="res_model">registro.jornada.resolucion</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+
+    <record id="lote_lista" model="ir.ui.view">
+        <field name="model">registro.jornada.lote</field>
+        <field name="arch" type="xml">
+            <list decoration-warning="pendiente" decoration-danger="resultado == 'rechazado'">
+                <field name="recibido"/>
+                <field name="dispositivo_id"/>
+                <field name="primera"/>
+                <field name="ultima"/>
+                <field name="numero"/>
+                <field name="resultado"/>
+                <field name="desfase"/>
+                <field name="pendiente"/>
+            </list>
+        </field>
+    </record>
+    <record id="lote_formulario" model="ir.ui.view">
+        <field name="model">registro.jornada.lote</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="%(resolucion_accion)d" type="action" string="Resolver" class="btn-primary"
+                            context="{'default_lote_id': id}" invisible="not pendiente"
+                            groups="registro_jornada_rfid.grupo_cuarentena"/>
+                </header>
+                <sheet>
+                    <group>
+                        <field name="dispositivo_id"/>
+                        <field name="recibido"/>
+                        <field name="resultado"/>
+                        <field name="primera"/>
+                        <field name="ultima"/>
+                        <field name="numero"/>
+                        <field name="desfase"/>
+                        <field name="hash_final"/>
+                        <field name="mensaje"/>
+                        <field name="acuse"/>
+                        <field name="firmas_acuse"/>
+                    </group>
+                    <group string="Resolución" invisible="not fecha_resolucion">
+                        <field name="resolucion"/>
+                        <field name="responsable_id"/>
+                        <field name="fecha_resolucion"/>
+                    </group>
+                    <notebook>
+                        <page string="Incidencias">
+                            <field name="incidencia_ids">
+                                <list>
+                                    <field name="motivo"/>
+                                    <field name="secuencia"/>
+                                    <field name="detalle"/>
+                                    <field name="estado"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Registros aceptados">
+                            <field name="registro_ids">
+                                <list>
+                                    <field name="secuencia"/>
+                                    <field name="clase"/>
+                                    <field name="tipo"/>
+                                    <field name="hora"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="lote_busqueda" model="ir.ui.view">
+        <field name="model">registro.jornada.lote</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="dispositivo_id"/>
+                <filter name="pendientes" string="Pendientes de resolver" domain="[('pendiente', '=', True)]"/>
+            </search>
+        </field>
+    </record>
+    <record id="lote_accion" model="ir.actions.act_window">
+        <field name="name">Lotes</field>
+        <field name="res_model">registro.jornada.lote</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <record id="registro_lista" model="ir.ui.view">
+        <field name="model">registro.jornada.registro</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="dispositivo_id"/>
+                <field name="secuencia"/>
+                <field name="clase"/>
+                <field name="tipo"/>
+                <field name="hora"/>
+                <field name="tarjeta" optional="hide"/>
+                <field name="hash" optional="hide"/>
+                <field name="lote_id"/>
+            </list>
+        </field>
+    </record>
+    <record id="registro_accion" model="ir.actions.act_window">
+        <field name="name">Registros originales</field>
+        <field name="res_model">registro.jornada.registro</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <record id="incidencia_lista" model="ir.ui.view">
+        <field name="model">registro.jornada.incidencia</field>
+        <field name="arch" type="xml">
+            <list decoration-warning="estado == 'abierta'">
+                <field name="create_date"/>
+                <field name="dispositivo_id"/>
+                <field name="lote_id"/>
+                <field name="motivo"/>
+                <field name="secuencia"/>
+                <field name="contador"/>
+                <field name="estado"/>
+                <button name="%(resolucion_accion)d" type="action" string="Resolver"
+                        context="{'default_incidencia_id': id}" invisible="estado != 'abierta'"
+                        groups="registro_jornada_rfid.grupo_cuarentena"/>
+            </list>
+        </field>
+    </record>
+    <record id="incidencia_accion" model="ir.actions.act_window">
+        <field name="name">Incidencias</field>
+        <field name="res_model">registro.jornada.incidencia</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <menuitem id="menu_raiz" name="Fichaje RFID" sequence="201" groups="grupo_consulta"/>
+    <menuitem id="menu_incidencias" parent="menu_raiz" action="incidencia_accion" sequence="10"/>
+    <menuitem id="menu_lotes" parent="menu_raiz" action="lote_accion" sequence="20"/>
+    <menuitem id="menu_registros" parent="menu_raiz" action="registro_accion" sequence="30"/>
+    <menuitem id="menu_dispositivos" parent="menu_raiz" action="dispositivo_accion" sequence="40"/>
+    <menuitem id="menu_tarjetas" parent="menu_raiz" action="tarjeta_accion" sequence="50"/>
+</odoo>

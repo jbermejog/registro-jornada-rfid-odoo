@@ -1,0 +1,9 @@
+id,name,model_id,group_id/id,operation,domain
+acceso_dispositivo_consulta,Dispositivos: consulta,registro.jornada.dispositivo,grupo_consulta,r,
+acceso_dispositivo_gestion,Dispositivos: gestión,registro.jornada.dispositivo,grupo_dispositivos,cru,
+acceso_tarjeta_consulta,Tarjetas: consulta,registro.jornada.tarjeta,grupo_consulta,r,
+acceso_tarjeta_gestion,Tarjetas: gestión,registro.jornada.tarjeta,grupo_dispositivos,cru,
+acceso_lote,Lotes: consulta,registro.jornada.lote,grupo_consulta,r,
+acceso_registro,Registros: consulta,registro.jornada.registro,grupo_consulta,r,
+acceso_incidencia,Incidencias: consulta,registro.jornada.incidencia,grupo_consulta,r,
+acceso_resolucion,Resolución: asistente,registro.jornada.resolucion,grupo_cuarentena,cru,

@@ -29,6 +29,9 @@ umask 022
 openssl rand -hex 32 | tr -d '\n' > postgres_admin
 openssl rand -hex 32 | tr -d '\n' > postgres_odoo
 
+# Clave que oculta el UID de las tarjetas, compartida con los dispositivos.
+openssl rand -hex 32 | tr -d '\n' > seudonimizacion
+
 # Clave con la que el servidor firma los acuses (ECDSA P-256).
 openssl ecparam -name prime256v1 -genkey -noout -out firma_servidor.pem
 chmod 644 firma_servidor.pem

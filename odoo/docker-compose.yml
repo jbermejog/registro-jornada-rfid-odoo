@@ -43,11 +43,12 @@ services:
       - odoo
       - --database=${ODOO_DB}
       - --db-filter=^${ODOO_DB}$$
-    secrets: [postgres_odoo, firma_servidor]
+    secrets: [postgres_odoo, firma_servidor, seudonimizacion]
     volumes:
       - datos_odoo:/var/lib/odoo
       - ./config/odoo.conf:/etc/odoo/odoo.conf:ro
       - ./addons:/mnt/extra-addons:ro
+      - ../banco-pruebas/vectores:/mnt/vectores:ro
     networks: [interna, publica]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -91,5 +92,7 @@ secrets:
     file: ./secretos/postgres_odoo
   firma_servidor:
     file: ./secretos/firma_servidor.pem
+  seudonimizacion:
+    file: ./secretos/seudonimizacion
   tls_clave:
     file: ./secretos/servidor.key
