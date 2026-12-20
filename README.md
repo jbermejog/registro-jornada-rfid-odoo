@@ -52,5 +52,7 @@ Cualquier componente de terceros que se incorpore se indicará en este fichero c
 | Componente | Uso | Licencia |
 |---|---|---|
 | [cryptography](https://github.com/pyca/cryptography) | Dependencia del modelo del protocolo. No se incluye en el repositorio | Apache-2.0 o BSD-3-Clause |
+| [ESP-IDF](https://github.com/espressif/esp-idf) 6.1.1 | Sistema base del firmware, con FreeRTOS, lwIP y Mbed TLS. No se incluye en el repositorio | Apache-2.0 y las de cada componente |
+| [jef-sure/pn532](https://components.espressif.com/components/jef-sure/pn532) 0.8.2 | Controlador del lector PN532. Lo descarga ESP-IDF al compilar | MIT |
 
 

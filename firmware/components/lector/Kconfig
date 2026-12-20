@@ -1,0 +1,26 @@
+# Registro de jornada sin conexión con dispositivo RFID portátil integrado en Odoo
+# Trabajo Fin de Estudios del Grado en Ingeniería Informática,
+# Universidad Internacional de La Rioja (UNIR).
+# Copyright (C) 2026 José Javier Bermejo González
+# SPDX-License-Identifier: LGPL-3.0-or-later
+menu "Lector PN532"
+    config LECTOR_AUSENTE
+        bool "Arrancar sin lector (solo para QEMU, que no emula el SPI)"
+        default n
+    config LECTOR_SCK
+        int "GPIO de SCK"
+        default 12
+    config LECTOR_MISO
+        int "GPIO de MISO"
+        default 13
+    config LECTOR_MOSI
+        int "GPIO de MOSI"
+        default 11
+    config LECTOR_SS
+        int "GPIO de SS"
+        default 10
+    config LECTOR_RST
+        int "GPIO de reinicio (-1 si no se conecta)"
+        default 14
+        range -1 48
+endmenu

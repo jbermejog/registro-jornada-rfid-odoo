@@ -1,0 +1,12 @@
+# Registro de jornada sin conexión con dispositivo RFID portátil integrado en Odoo
+# Trabajo Fin de Estudios del Grado en Ingeniería Informática,
+# Universidad Internacional de La Rioja (UNIR).
+# Copyright (C) 2026 José Javier Bermejo González
+# SPDX-License-Identifier: LGPL-3.0-or-later
+menu "Reloj"
+    config RELOJ_SIMULADO
+        bool "Usar el reloj del sistema (solo para QEMU)"
+        default n
+        help
+            Sustituye el DS3231 por el reloj del sistema, que se pierde en cada arranque.
+endmenu
