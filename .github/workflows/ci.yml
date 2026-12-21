@@ -46,3 +46,24 @@ jobs:
       - run: >-
           docker compose run --rm odoo odoo -d registro_jornada -i registro_jornada_rfid
           --test-tags /registro_jornada_rfid --stop-after-init
+
+  firmware:
+    name: Firmware
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - run: >-
+          docker run --rm -v "$PWD:/repo" -w /repo/firmware espressif/idf:v6.1.1
+          bash -c 'idf.py build && pruebas/ejecuta.sh && pruebas/compila_qemu.sh'
+      - run: bash preparar.sh 192.168.1.42
+        working-directory: odoo
+      - run: cp .env.example .env
+        working-directory: odoo
+      - run: uv run --no-project --with cryptography python3 -m unittest -v prueba_sincroniza
+        working-directory: firmware/pruebas

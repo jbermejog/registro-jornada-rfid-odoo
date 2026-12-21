@@ -1,0 +1,168 @@
+# Registro de jornada sin conexión con dispositivo RFID portátil integrado en Odoo
+# Trabajo Fin de Estudios del Grado en Ingeniería Informática,
+# Universidad Internacional de La Rioja (UNIR).
+# Copyright (C) 2026 José Javier Bermejo González
+# SPDX-License-Identifier: LGPL-3.0-or-later
+"""Pruebas del firmware completo en QEMU contra un Odoo desechable.
+
+La red, el reloj y la flash son emulados. No hay lector, así que los registros
+son las incidencias que el propio firmware anota.
+"""
+
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+RAIZ = Path(__file__).parents[2]
+sys.path.insert(0, str(RAIZ / "banco-pruebas" / "simulador"))
+
+from cryptography import x509  # noqa: E402
+from cryptography.hazmat.primitives.serialization import Encoding, load_pem_private_key  # noqa: E402
+from prueba_simulador import (  # noqa: E402
+    BASE, RECUENTO, SECRETOS, compose, consola, public_key_bytes,
+)
+
+IMAGEN = "espressif/idf:v6.1.1"
+ALTA = """
+env['registro.jornada.dispositivo'].create(
+    {'name': 'qemu', 'identificador': '%s', 'clave_publica': '%s'})
+env.cr.commit()
+"""
+
+
+def direccion_del_servidor():
+    """Devuelve la primera IP del certificado, que en la red emulada será la del servidor."""
+    certificado = x509.load_pem_x509_certificate((SECRETOS / "servidor.crt").read_bytes())
+    nombres = certificado.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+    return next(str(ip) for ip in nombres.get_values_for_type(x509.IPAddress) if not ip.is_loopback)
+
+
+class Placa:
+    """ESP32-S3 emulado, con su puerto serie."""
+
+    def __init__(self, carpeta, servidor):
+        contenedor = compose("ps", "-q", "nginx").strip()
+        red = servidor.rsplit(".", 1)[0]
+        propia = f"{red}.{'77' if servidor != f'{red}.77' else '78'}"
+        self.salida = open(Path(carpeta) / "serie.txt", "w+b")
+        self.nombre = "registro-jornada-ensayo-qemu"
+        self.proceso = subprocess.Popen(
+            ["docker", "run", "--rm", "-i", "--name", self.nombre, "--network", f"container:{contenedor}",
+             "-v", f"{carpeta}:/flash", IMAGEN, "qemu-system-xtensa", "-M", "esp32s3", "-nographic",
+             "-monitor", "none", "-serial", "stdio", "-drive", "file=/flash/flash.bin,if=mtd,format=raw",
+             "-nic", f"user,model=open_eth,net={red}.0/24,host={servidor},dhcpstart={propia}"],
+            stdin=subprocess.PIPE, stdout=self.salida, stderr=subprocess.STDOUT)
+        self.leido = 0
+        self.espera("jornada>")
+
+    def espera(self, *textos, limite=60):
+        """Espera uno de los textos y devuelve lo recibido desde la última llamada."""
+        final = time.monotonic() + limite
+        while time.monotonic() < final:
+            nuevo = Path(self.salida.name).read_bytes()[self.leido:].decode(errors="replace")
+            if any(texto in nuevo for texto in textos):
+                self.leido += len(nuevo.encode()) if "\ufffd" not in nuevo else len(nuevo)
+                return nuevo
+            time.sleep(0.1)
+        raise TimeoutError(nuevo)
+
+    def ordena(self, orden):
+        """Escribe una orden en la consola y devuelve su respuesta."""
+        for inicio in range(0, len(orden), 64):
+            self.proceso.stdin.write(orden[inicio:inicio + 64].encode())
+            self.proceso.stdin.flush()
+            time.sleep(0.02)
+        self.proceso.stdin.write(b"\n")
+        self.proceso.stdin.flush()
+        return self.espera("HECHO", "ESP_ERR", "ESP_FAIL")
+
+    def estado(self):
+        """Devuelve los campos de la orden estado."""
+        lineas = self.ordena("estado").replace("\r", "").splitlines()
+        return dict(linea.split(" ", 1) for linea in lineas if " " in linea)
+
+    def sincroniza(self):
+        """Sincroniza y espera el resultado."""
+        self.ordena("sincroniza")
+        time.sleep(1)
+        while self.estado()["sincronizacion"] == "EN_CURSO":
+            time.sleep(1)
+        return self.estado()
+
+    def apaga(self):
+        """Corta la alimentación sin avisar al firmware."""
+        subprocess.run(["docker", "kill", self.nombre], capture_output=True)
+        self.proceso.wait()
+        self.proceso.stdin.close()
+        self.salida.close()
+
+
+class TestFirmware(unittest.TestCase):
+    """Un único recorrido, porque cada paso parte del estado que deja el anterior."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.addClassCleanup(compose, "down", "-v", "-t", "1")
+        compose("run", "--rm", "odoo", "odoo", "-d", BASE, "-i", "registro_jornada_rfid", "--stop-after-init")
+        compose("up", "-d", "--wait")
+
+    def comprueba(self, estado, resultado, pendientes):
+        self.assertEqual((estado["sincronizacion"], estado["pendientes"]), (resultado, str(pendientes)))
+
+    def test_rf04_alta_sincronizacion_y_corte(self):
+        servidor = direccion_del_servidor()
+        ca = x509.load_pem_x509_certificate((SECRETOS / "ca.crt").read_bytes()).public_bytes(Encoding.DER)
+        firma = load_pem_private_key((SECRETOS / "firma_servidor.pem").read_bytes(), password=None)
+        with tempfile.TemporaryDirectory() as carpeta:
+            flash = Path(__file__).parents[1] / "build" / "qemu" / "flash.bin"
+            (Path(carpeta) / "flash.bin").write_bytes(flash.read_bytes())
+            placa = Placa(carpeta, servidor)
+            self.addCleanup(lambda: placa.apaga() if placa.proceso.poll() is None else None)
+            self.assertIn("HECHO", placa.ordena("alta"))
+            identidad = placa.estado()
+            for campo, valor in {
+                "servidor": identidad["clave_publica"], "tarjeta": "00" * 16, "aplicacion": "010203",
+                "seudonimo": (SECRETOS / "seudonimizacion").read_text(), "ca": ca.hex(),
+                "url": f"https://{servidor}", "red": "emulada", "clave_red": "emulada",
+            }.items():
+                self.assertIn("HECHO", placa.ordena(f"carga {campo} {valor}"), campo)
+            self.assertIn("HECHO", placa.ordena(f"hora {int(time.time())}"))
+            self.assertEqual(placa.estado()["completa"], "1")
+
+            self.comprueba(placa.sincroniza(), "RECHAZADO", 1)
+            consola(ALTA % (identidad["identificador"], identidad["clave_publica"]))
+            self.comprueba(placa.sincroniza(), "ACUSE_NO_VALIDO", 1)
+            placa.ordena(f"carga servidor {public_key_bytes(firma.public_key()).hex()}")
+            self.comprueba(placa.sincroniza(), "ACEPTADO", 0)
+
+            placa.ordena(f"hora {int(time.time()) - 60}")
+            estado = placa.sincroniza()
+            self.comprueba(estado, "ACEPTADO", 1)
+            self.assertAlmostEqual(int(estado["hora"]), time.time(), delta=5)
+            placa.ordena(f"hora {int(time.time()) - 300}")
+            estado = placa.sincroniza()
+            self.comprueba(estado, "RELOJ", 0)
+            self.assertAlmostEqual(int(estado["hora"]), time.time() - 300, delta=5)
+
+            placa.ordena(f"hora {int(time.time())}")
+            exportado = placa.ordena("exporta")
+            placa.apaga()
+            placa = Placa(carpeta, servidor)
+            estado = placa.estado()
+            self.assertEqual(estado["huella"], identidad["huella"])
+            self.assertEqual((estado["arranques"], estado["pendientes"]), ("2", "1"))
+            self.assertEqual(placa.ordena("exporta").split("registro ")[1], exportado.split("registro ")[1])
+            placa.ordena(f"hora {int(time.time())}")
+            time.sleep(20)
+            self.comprueba(placa.sincroniza(), "ACEPTADO", 0)
+            self.assertEqual(placa.estado()["acusada"], "6")
+            self.assertIn("ESP_ERR_INVALID_STATE", placa.ordena("alta"))
+        recuento = consola(RECUENTO).split("RECUENTO", 1)[1]
+        self.assertEqual(recuento.count("0102" + identidad["identificador"]), 6)
+
+
+if __name__ == "__main__":
+    unittest.main()

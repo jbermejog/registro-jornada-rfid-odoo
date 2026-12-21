@@ -1,0 +1,15 @@
+# Registro de jornada sin conexión con dispositivo RFID portátil integrado en Odoo
+# Trabajo Fin de Estudios del Grado en Ingeniería Informática,
+# Universidad Internacional de La Rioja (UNIR).
+# Copyright (C) 2026 José Javier Bermejo González
+# SPDX-License-Identifier: LGPL-3.0-or-later
+CONFIG_IDF_TARGET="esp32s3"
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_BT_ENABLED=n
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=12288
+CONFIG_ESP_WIFI_SOFTAP_SUPPORT=n
+CONFIG_MBEDTLS_SSL_PROTO_TLS1_3=y
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=n

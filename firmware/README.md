@@ -1,7 +1,82 @@
 # Firmware del dispositivo
 
-Firmware en C sobre ESP-IDF para ESP32-S3: lectura de tarjetas con autenticación (MIFARE DESFire EV3, con NTAG 424 DNA como contingencia), hash encadenado, firma ECDSA P-256 del lote, detección de la red de la empresa y sincronización sobre TLS 1.3.
+Firmware en C sobre ESP-IDF 6.1.1 para ESP32-S3-WROOM-1 N16R8: autenticación de la tarjeta MIFARE DESFire EV3, registro encadenado en flash, firma ECDSA P-256 del lote y sincronización sobre TLS 1.3. Los formatos y las reglas están en [docs/protocolo.md](../docs/protocolo.md).
 
-El flujo mínimo se desarrolla en la segunda fase (objetivo OE3). El arranque seguro, el cifrado de flash y la actualización firmada se activan en la tercera, porque la grabación de los eFuses es irreversible. Los formatos y las reglas están en [docs/protocolo.md](../docs/protocolo.md).
+**Estado.** Compila y pasa sus pruebas en QEMU. No se ha probado en una placa: faltan por comprobar el lector, el DS3231, la pantalla, el botón y el WiFi, que QEMU no emula.
 
-Las claves de arranque seguro y de cifrado de flash **no se guardan en este repositorio**.
+**Aún no protege los secretos guardados.** El arranque seguro, el cifrado de flash y la actualización firmada llegan en la tercera fase, porque grabar los eFuses es irreversible. Hasta entonces, solo claves y tarjetas de ensayo. Las claves de arranque seguro y de cifrado de flash **no se guardan en este repositorio**.
+
+## Componentes
+
+| Componente | Función |
+|---|---|
+| `registro` | Bytes del registro, el cierre y el acuse, y cadena de hash |
+| `cripto` | Claves no exportables en PSA Crypto, firma, verificación y seudónimo |
+| `almacen` | Registros y último acuse en flash, con recuperación tras un corte |
+| `reloj` | DS3231, incidencias de reloj y límite de ajuste |
+| `lector` | PN532 por SPI, autenticación AES y lectura del UID real |
+| `interfaz` | Pantalla y botón |
+| `red`, `sincroniza` | WiFi solo mientras hay algo que enviar, y entrega del lote |
+| `alta`, `configuracion` | Consola del puerto serie y datos del alta |
+
+## Conexiones
+
+Son una propuesta. Se cambian con `idf.py menuconfig`, sin tocar el código.
+
+| Módulo | Señal | GPIO |
+|---|---|---|
+| PN532 (SPI) | SCK, MISO, MOSI, SS, RST | 12, 13, 11, 10, 14 |
+| DS3231 y pantalla SSD1306 (I2C) | SDA, SCL | 8, 9 |
+| Botón, a masa | | 4 |
+
+La PSRAM ocupa los GPIO 35 a 37. Se evitan también los de arranque (0, 3, 45 y 46), USB (19 y 20) y el puerto serie (43 y 44).
+
+## Compilar y grabar
+
+Con el entorno de ESP-IDF activado:
+
+```bash
+idf.py build
+idf.py -p PUERTO flash monitor
+```
+
+## Alta
+
+En la consola del puerto UART, en este orden. Los valores binarios van en hexadecimal y minúsculas.
+
+```text
+alta
+carga servidor CLAVE_PUBLICA_04XY
+carga seudonimo CLAVE_DE_32_BYTES
+carga tarjeta CLAVE_DE_16_BYTES
+carga aplicacion AID_DE_3_BYTES
+carga ca CERTIFICADO_DER
+carga url https://192.168.1.50
+carga red NOMBRE
+carga clave_red CLAVE
+hora SEGUNDOS_UTC
+```
+
+`alta` muestra el identificador, la clave pública y la huella que se registran en Odoo. El AID va en el orden en que viaja a la tarjeta, con el byte menos significativo primero. `estado`, `sincroniza` y `exporta` sirven para el mantenimiento, y `baja` borra la identidad si no queda nada pendiente.
+
+## Uso
+
+El botón abre el fichaje y alterna entre entrada y salida. Después se acerca la tarjeta. «CORRECTO» solo aparece cuando el registro está escrito y releído.
+
+El dispositivo sincroniza cada 15 minutos si hay registros pendientes. Se detiene, hasta la orden `sincroniza` o un reinicio, si el servidor lo rechaza o si el lote no coincide tres veces.
+
+## Pruebas
+
+```bash
+pruebas/ejecuta.sh
+```
+
+Comprueba en QEMU los vectores del protocolo, los cortes de escritura, el reloj y la autenticación de la tarjeta. Esta última usa una [traza pública](https://stackoverflow.com/questions/38283998). La lectura del UID se comprueba con una respuesta calculada aparte, porque no se ha encontrado una traza publicada.
+
+El firmware completo se prueba contra un Odoo desechable, con Docker y `odoo/secretos/` creado para una IP de red local:
+
+```bash
+pruebas/compila_qemu.sh
+cd pruebas
+uv run --no-project --with cryptography python3 -m unittest -v prueba_sincroniza
+```

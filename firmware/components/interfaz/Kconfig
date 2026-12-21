@@ -1,0 +1,19 @@
+# Registro de jornada sin conexión con dispositivo RFID portátil integrado en Odoo
+# Trabajo Fin de Estudios del Grado en Ingeniería Informática,
+# Universidad Internacional de La Rioja (UNIR).
+# Copyright (C) 2026 José Javier Bermejo González
+# SPDX-License-Identifier: LGPL-3.0-or-later
+menu "Botón, pantalla y bus I2C"
+    config INTERFAZ_SDA
+        int "GPIO de SDA (pantalla y reloj)"
+        default 8
+    config INTERFAZ_SCL
+        int "GPIO de SCL (pantalla y reloj)"
+        default 9
+    config INTERFAZ_PANTALLA
+        hex "Dirección I2C de la pantalla SSD1306"
+        default 0x3C
+    config INTERFAZ_BOTON
+        int "GPIO del botón, que conecta a masa"
+        default 4
+endmenu

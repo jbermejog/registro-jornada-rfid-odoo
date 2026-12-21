@@ -1,0 +1,233 @@
+/*
+ * Registro de jornada sin conexión con dispositivo RFID portátil integrado en Odoo
+ * Trabajo Fin de Estudios del Grado en Ingeniería Informática,
+ * Universidad Internacional de La Rioja (UNIR).
+ * Copyright (C) 2026 José Javier Bermejo González
+ * SPDX-License-Identifier: LGPL-3.0-or-later
+ */
+#include "sincroniza.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#include "almacen.h"
+#include "configuracion.h"
+#include "esp_http_client.h"
+#include "red.h"
+#include "reloj.h"
+
+#define ESPERA_MS 15000
+#define ESPERA_RED_MS 15000
+#define SESION_BYTES 21
+#define RETO_RESPUESTA_BYTES 37
+#define RESPUESTA_BYTES (ACUSE_FIRMADO_BYTES + 1)
+
+static sincronizacion_t ultimo = SINC_NADA;
+
+static bool envia(esp_http_client_handle_t cliente, const void *datos, size_t longitud)
+{
+    return esp_http_client_write(cliente, datos, longitud) == (int)longitud;
+}
+
+static bool abre(esp_http_client_handle_t cliente, const char *ruta, size_t longitud)
+{
+    char url[TEXTO_MAXIMO + 8];
+    snprintf(url, sizeof url, "%s%s", configuracion()->url, ruta);
+    return esp_http_client_set_url(cliente, url) == ESP_OK
+        && esp_http_client_open(cliente, longitud) == ESP_OK;
+}
+
+static int recibe(esp_http_client_handle_t cliente, uint8_t *respuesta, size_t esperados)
+{
+    uint8_t sobra;
+    if (esp_http_client_fetch_headers(cliente) < 0) {
+        return 0;
+    }
+    int codigo = esp_http_client_get_status_code(cliente);
+    if (codigo == 200 && (esp_http_client_read_response(cliente, (char *)respuesta, esperados) != (int)esperados
+                          || esp_http_client_read(cliente, (char *)&sobra, 1) != 0)) {
+        codigo = 0;
+    }
+    esp_http_client_close(cliente);
+    return codigo;
+}
+
+static sincronizacion_t resultado_http(int codigo)
+{
+    switch (codigo) {
+    case 403:
+        return SINC_RECHAZADO;
+    case 409:
+        return SINC_RETO_CADUCADO;
+    case 422:
+        return SINC_NO_COINCIDE;
+    default:
+        return SINC_SIN_SERVIDOR;
+    }
+}
+
+static sincronizacion_t pide_reto(esp_http_client_handle_t cliente, uint8_t reto[RETO_BYTES])
+{
+    uint8_t peticion[SESION_BYTES] = {'S', 'E', 'S', 'I', VERSION_PROTOCOLO};
+    uint8_t respuesta[RETO_RESPUESTA_BYTES];
+    const uint8_t cabecera[] = {'R', 'E', 'T', 'O', VERSION_PROTOCOLO};
+    memcpy(peticion + 5, configuracion()->dispositivo, IDENTIFICADOR_BYTES);
+    if (!abre(cliente, "/sesion", sizeof peticion) || !envia(cliente, peticion, sizeof peticion)) {
+        return SINC_SIN_SERVIDOR;
+    }
+    int codigo = recibe(cliente, respuesta, sizeof respuesta);
+    if (codigo != 200) {
+        return resultado_http(codigo);
+    }
+    if (memcmp(respuesta, cabecera, sizeof cabecera) != 0) {
+        return SINC_SIN_SERVIDOR;
+    }
+    memcpy(reto, respuesta + sizeof cabecera, RETO_BYTES);
+    return SINC_ACEPTADO;
+}
+
+static esp_err_t prepara_cierre(cierre_t *cierre)
+{
+    uint8_t registro[REGISTRO_BYTES];
+    const uint8_t *previo = almacen_ultimo_acuse();
+    posicion_t base = almacen_base();
+    esp_err_t resultado = reloj_lee(&cierre->hora);
+    if (resultado != ESP_OK) {
+        return resultado;
+    }
+    memcpy(cierre->dispositivo, configuracion()->dispositivo, IDENTIFICADOR_BYTES);
+    cierre->primera = base.secuencia + 1;
+    cierre->ultima = base.secuencia + almacen_pendientes();
+    cierre->secuencia_acuse = base.secuencia;
+    cierre->arranques = configuracion_arranques();
+    memcpy(cierre->hash_previo, base.hash, HASH_BYTES);
+    if (previo != NULL) {
+        resultado = cripto_sha256(&(parte_t){previo, ACUSE_BYTES}, 1, cierre->hash_acuse);
+    }
+    return resultado == ESP_OK ? almacen_lee(cierre->ultima, registro, cierre->hash_final) : resultado;
+}
+
+static bool envia_lote(esp_http_client_handle_t cliente, const cierre_t *cierre,
+                       const uint8_t datos[CIERRE_BYTES], const uint8_t firmas[FIRMAS_BYTES])
+{
+    const uint8_t *previo = almacen_ultimo_acuse();
+    const uint8_t hay_previo = previo != NULL;
+    size_t longitud = CIERRE_BYTES + FIRMAS_BYTES + (cierre->ultima - cierre->primera + 1) * REGISTRO_BYTES
+        + 1 + (hay_previo ? ACUSE_FIRMADO_BYTES : 0);
+    if (!abre(cliente, "/lote", longitud) || !envia(cliente, datos, CIERRE_BYTES)
+        || !envia(cliente, firmas, FIRMAS_BYTES)) {
+        return false;
+    }
+    for (uint64_t secuencia = cierre->primera; secuencia <= cierre->ultima; secuencia++) {
+        uint8_t registro[REGISTRO_BYTES], hash[HASH_BYTES];
+        if (almacen_lee(secuencia, registro, hash) != ESP_OK || !envia(cliente, registro, sizeof registro)) {
+            return false;
+        }
+    }
+    return envia(cliente, &hay_previo, 1) && (!hay_previo || envia(cliente, previo, ACUSE_FIRMADO_BYTES));
+}
+
+static bool acuse_valido(const cierre_t *cierre, const uint8_t respuesta[RESPUESTA_BYTES], acuse_t *acuse)
+{
+    return respuesta[RESPUESTA_BYTES - 1] == 0
+        && cripto_verifica(CLAVE_SERVIDOR, respuesta, ACUSE_BYTES, respuesta + ACUSE_BYTES) == ESP_OK
+        && registro_lee_acuse(respuesta, acuse) == ESP_OK
+        && memcmp(acuse->dispositivo, cierre->dispositivo, IDENTIFICADOR_BYTES) == 0
+        && acuse->ultima == cierre->ultima
+        && memcmp(acuse->hash_final, cierre->hash_final, HASH_BYTES) == 0;
+}
+
+static sincronizacion_t entrega(esp_http_client_handle_t cliente)
+{
+    cierre_t cierre = {0};
+    acuse_t acuse;
+    uint8_t datos[CIERRE_BYTES], firmas[FIRMAS_BYTES], respuesta[RESPUESTA_BYTES];
+    sincronizacion_t resultado = pide_reto(cliente, cierre.reto);
+    if (resultado != SINC_ACEPTADO) {
+        return resultado;
+    }
+    if (prepara_cierre(&cierre) != ESP_OK) {
+        return SINC_FALLO;
+    }
+    registro_forma_cierre(&cierre, datos);
+    if (cripto_firma(datos, sizeof datos, firmas) != ESP_OK) {
+        return SINC_FALLO;
+    }
+    if (!envia_lote(cliente, &cierre, datos, firmas)) {
+        return SINC_SIN_SERVIDOR;
+    }
+    int codigo = recibe(cliente, respuesta, sizeof respuesta);
+    if (codigo != 200) {
+        return resultado_http(codigo);
+    }
+    if (!acuse_valido(&cierre, respuesta, &acuse)) {
+        return SINC_ACUSE_NO_VALIDO;
+    }
+    if (almacen_guarda_acuse(respuesta) != ESP_OK) {
+        return SINC_FALLO;
+    }
+    if (memcmp(acuse.reto, cierre.reto, RETO_BYTES) == 0 && reloj_ajusta(acuse.desfase) != ESP_OK) {
+        return SINC_RELOJ;
+    }
+    return acuse.estado == ACUSE_ACEPTADO ? SINC_ACEPTADO : SINC_CUARENTENA;
+}
+
+static sincronizacion_t conecta_y_entrega(void)
+{
+    const esp_http_client_config_t opciones = {
+        .url = configuracion()->url,
+        .cert_der = (const char *)configuracion()->ca,
+        .cert_len = configuracion()->ca_bytes,
+        .tls_version = ESP_HTTP_CLIENT_TLS_VER_TLS_1_3,
+        .method = HTTP_METHOD_POST,
+        .timeout_ms = ESPERA_MS,
+        .disable_auto_redirect = true,
+    };
+    if (strncmp(opciones.url, "https://", 8) != 0) {
+        return SINC_FALLO;
+    }
+    if (red_conecta(configuracion()->red, configuracion()->clave_red, ESPERA_RED_MS) != ESP_OK) {
+        return SINC_SIN_SERVIDOR;
+    }
+    esp_http_client_handle_t cliente = esp_http_client_init(&opciones);
+    if (cliente == NULL) {
+        return SINC_FALLO;
+    }
+    esp_http_client_set_header(cliente, "Content-Type", "application/octet-stream");
+    sincronizacion_t resultado = entrega(cliente);
+    if (resultado == SINC_RETO_CADUCADO) {
+        resultado = entrega(cliente);
+    }
+    esp_http_client_cleanup(cliente);
+    return resultado;
+}
+
+sincronizacion_t sincroniza(void)
+{
+    if (almacen_pendientes() == 0) {
+        return SINC_NADA;
+    }
+    ultimo = SINC_EN_CURSO;
+    sincronizacion_t resultado = conecta_y_entrega();
+    red_desconecta();
+    ultimo = resultado;
+    return resultado;
+}
+
+const char *sincroniza_ultimo(void)
+{
+    static const char *const nombres[] = {
+        [SINC_NADA] = "NADA",
+        [SINC_EN_CURSO] = "EN_CURSO",
+        [SINC_ACEPTADO] = "ACEPTADO",
+        [SINC_CUARENTENA] = "CUARENTENA",
+        [SINC_RETO_CADUCADO] = "RETO_CADUCADO",
+        [SINC_SIN_SERVIDOR] = "SIN_SERVIDOR",
+        [SINC_RECHAZADO] = "RECHAZADO",
+        [SINC_NO_COINCIDE] = "NO_COINCIDE",
+        [SINC_ACUSE_NO_VALIDO] = "ACUSE_NO_VALIDO",
+        [SINC_RELOJ] = "RELOJ",
+        [SINC_FALLO] = "FALLO",
+    };
+    return nombres[ultimo];
+}
