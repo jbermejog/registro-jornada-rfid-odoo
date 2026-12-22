@@ -45,6 +45,9 @@ jobs:
       - run: cp .env.example .env
       - run: >-
           docker compose run --rm odoo odoo -d registro_jornada -i registro_jornada_rfid
+          --stop-after-init
+      - run: >-
+          docker compose run --rm odoo odoo -d registro_jornada -u registro_jornada_rfid
           --test-tags /registro_jornada_rfid --stop-after-init
 
   firmware:
