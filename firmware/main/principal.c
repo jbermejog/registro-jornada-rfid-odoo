@@ -11,6 +11,7 @@
 #include "almacen.h"
 #include "alta.h"
 #include "configuracion.h"
+#include "esp_pm.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -18,11 +19,12 @@
 #include "lector.h"
 #include "red.h"
 #include "reloj.h"
+#include "sdkconfig.h"
 #include "sincroniza.h"
 
 #define ESPERA_TARJETA_MS 10000
 #define AVISO_MS 3000
-#define REINTENTO_MS (15 * 60 * 1000)
+#define REPOSO_MS (60 * 60 * 1000)
 #define NO_COINCIDE_MAXIMO 3
 #define LLENO_PORCENTAJE 80
 
@@ -39,9 +41,13 @@ static void avisa(const char *primera, const char *segunda)
 static esp_err_t espera_tarjeta(tipo_t *tipo, uint8_t uid[UID_BYTES])
 {
     int64_t limite = esp_timer_get_time() + ESPERA_TARJETA_MS * 1000LL;
-    esp_err_t resultado = ESP_ERR_NOT_FOUND;
     *tipo = TIPO_ENTRADA;
     interfaz_muestra("ENTRADA", "TARJETA");
+    esp_err_t resultado = lector_enciende();
+    if (resultado != ESP_OK) {
+        return resultado;
+    }
+    resultado = ESP_ERR_NOT_FOUND;
     while (resultado == ESP_ERR_NOT_FOUND && esp_timer_get_time() < limite) {
         if (interfaz_pulsado(100)) {
             *tipo = *tipo == TIPO_ENTRADA ? TIPO_SALIDA : TIPO_ENTRADA;
@@ -49,6 +55,7 @@ static esp_err_t espera_tarjeta(tipo_t *tipo, uint8_t uid[UID_BYTES])
         }
         resultado = lector_lee(configuracion()->aplicacion, uid);
     }
+    lector_apaga();
     return resultado;
 }
 
@@ -102,7 +109,7 @@ static void tarea_sincroniza(void *contexto)
                 hay_error = resultado > SINC_SIN_SERVIDOR;
             }
         }
-        ulTaskNotifyTake(pdTRUE, detenida ? portMAX_DELAY : pdMS_TO_TICKS(REINTENTO_MS));
+        ulTaskNotifyTake(pdTRUE, detenida ? portMAX_DELAY : pdMS_TO_TICKS(CONFIG_SINCRONIZA_REINTENTO_S * 1000));
     }
 }
 
@@ -111,6 +118,20 @@ static void pide_sincronizar(void)
     if (tarea != NULL) {
         xTaskNotifyGive(tarea);
     }
+}
+
+static esp_err_t permite_reposo(void)
+{
+#if CONFIG_PM_ENABLE
+    const esp_pm_config_t energia = {
+        .max_freq_mhz = CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ,
+        .min_freq_mhz = CONFIG_XTAL_FREQ,
+        .light_sleep_enable = true,
+    };
+    return esp_pm_configure(&energia);
+#else
+    return ESP_OK;
+#endif
 }
 
 static esp_err_t recupera(void)
@@ -145,6 +166,7 @@ void app_main(void)
     esp_err_t memoria = recupera();
     ESP_ERROR_CHECK(red_inicia());
     ESP_ERROR_CHECK(alta_inicia(pide_sincronizar));
+    ESP_ERROR_CHECK(permite_reposo());
     printf("pantalla %d reloj %d lector %d memoria %s\n", pantalla, reloj, lector, esp_err_to_name(memoria));
     if (memoria == ESP_OK) {
         xTaskCreate(tarea_sincroniza, "sincroniza", 12288, NULL, 4, &tarea);
@@ -154,7 +176,7 @@ void app_main(void)
         return;
     }
     while (true) {
-        if (interfaz_pulsado(1000)) {
+        if (interfaz_pulsado(REPOSO_MS)) {
             if (configuracion_completa()) {
                 ficha();
             } else {

@@ -1,0 +1,14 @@
+# Registro de jornada sin conexión con dispositivo RFID portátil integrado en Odoo
+# Trabajo Fin de Estudios del Grado en Ingeniería Informática,
+# Universidad Internacional de La Rioja (UNIR).
+# Copyright (C) 2026 José Javier Bermejo González
+# SPDX-License-Identifier: LGPL-3.0-or-later
+menu "Sincronización"
+    config SINCRONIZA_REINTENTO_S
+        int "Segundos entre intentos mientras hay registros pendientes"
+        default 30
+        range 5 3600
+        help
+            RF-06 exige completar la entrega en menos de 60 s desde que hay cobertura.
+            Un valor menor gasta más batería fuera de ella.
+endmenu

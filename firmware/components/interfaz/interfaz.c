@@ -14,6 +14,7 @@
 #include "esp_lcd_panel_ssd1306.h"
 #include "esp_lcd_panel_vendor.h"
 #include "esp_lcd_panel_io.h"
+#include "esp_sleep.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -29,11 +30,14 @@ static esp_lcd_panel_handle_t pantalla;
 static uint8_t puntos[ANCHO * ALTO / 8];
 static SemaphoreHandle_t pulsacion;
 
+/** Alterna el nivel que se espera, porque el reposo solo admite interrupciones por nivel. */
 static void cambia_boton(void *contexto)
 {
     static int64_t anterior;
     int64_t ahora = esp_timer_get_time();
-    if (gpio_get_level(CONFIG_INTERFAZ_BOTON) == 0 && ahora - anterior > REBOTE_US) {
+    bool pulsado = gpio_get_level(CONFIG_INTERFAZ_BOTON) == 0;
+    gpio_set_intr_type(CONFIG_INTERFAZ_BOTON, pulsado ? GPIO_INTR_HIGH_LEVEL : GPIO_INTR_LOW_LEVEL);
+    if (pulsado && ahora - anterior > REBOTE_US) {
         xSemaphoreGiveFromISR(pulsacion, NULL);
     }
     anterior = ahora;
@@ -45,13 +49,19 @@ static esp_err_t inicia_boton(void)
         .pin_bit_mask = 1ULL << CONFIG_INTERFAZ_BOTON,
         .mode = GPIO_MODE_INPUT,
         .pull_up_en = GPIO_PULLUP_ENABLE,
-        .intr_type = GPIO_INTR_ANYEDGE,
+        .intr_type = GPIO_INTR_LOW_LEVEL,
     };
     pulsacion = xSemaphoreCreateBinary();
     if (pulsacion == NULL) {
         return ESP_ERR_NO_MEM;
     }
     esp_err_t resultado = gpio_config(&boton);
+    if (resultado == ESP_OK) {
+        resultado = gpio_wakeup_enable(CONFIG_INTERFAZ_BOTON, GPIO_INTR_LOW_LEVEL);
+    }
+    if (resultado == ESP_OK) {
+        resultado = esp_sleep_enable_gpio_wakeup();
+    }
     if (resultado == ESP_OK) {
         resultado = gpio_install_isr_service(0);
     }

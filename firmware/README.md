@@ -14,7 +14,7 @@ Firmware en C sobre ESP-IDF 6.1.1 para ESP32-S3-WROOM-1 N16R8: autenticación de
 | `cripto` | Claves no exportables en PSA Crypto, firma, verificación y seudónimo |
 | `almacen` | Registros y último acuse en flash, con recuperación tras un corte |
 | `reloj` | DS3231, incidencias de reloj y límite de ajuste |
-| `lector` | PN532 por SPI, autenticación AES y lectura del UID real |
+| `lector` | PN532 por SPI, preparación de tarjetas, autenticación AES y lectura del UID real |
 | `interfaz` | Pantalla y botón |
 | `red`, `sincroniza` | WiFi solo mientras hay algo que enviar, y entrega del lote |
 | `alta`, `configuracion` | Consola del puerto serie y datos del alta |
@@ -59,11 +59,29 @@ hora SEGUNDOS_UTC
 
 `alta` muestra el identificador, la clave pública y la huella que se registran en Odoo. El AID va en el orden en que viaja a la tarjeta, con el byte menos significativo primero. `estado`, `sincroniza` y `exporta` sirven para el mantenimiento, y `baja` borra la identidad si no queda nada pendiente.
 
+## Tarjetas
+
+Una DESFire de fábrica no sirve hasta prepararla. Con el alta hecha, escribe la orden y acerca la tarjeta antes de 10 s:
+
+```text
+prepara CLAVE_DE_16_BYTES
+```
+
+La clave es la misma que se dio en `carga tarjeta`. Hay que repetirla porque el dispositivo no puede leer la que guarda, y si no coincide no toca la tarjeta. La orden crea la aplicación, cambia la clave de fábrica y comprueba el resultado. Se puede repetir sobre una tarjeta ya preparada o tras un corte.
+
+La clave maestra de la tarjeta sigue siendo la de fábrica: quien la tenga en la mano puede borrarla, pero no clonarla.
+
 ## Uso
 
 El botón abre el fichaje y alterna entre entrada y salida. Después se acerca la tarjeta. «CORRECTO» solo aparece cuando el registro está escrito y releído.
 
-El dispositivo sincroniza cada 15 minutos si hay registros pendientes. Se detiene, hasta la orden `sincroniza` o un reinicio, si el servidor lo rechaza o si el lote no coincide tres veces.
+El dispositivo intenta sincronizar cada 30 s mientras hay registros pendientes (`SINCRONIZA_REINTENTO_S` en `idf.py menuconfig`). Se detiene, hasta la orden `sincroniza` o un reinicio, si el servidor lo rechaza o si el lote no coincide tres veces.
+
+## Consumo
+
+Entre fichajes, el ESP32-S3 pasa a reposo ligero, del que sale con el botón o para sincronizar, y el PN532 queda en bajo consumo. La consola solo atiende durante los 5 minutos siguientes al arranque o a la última orden. Después hay que reiniciar el dispositivo para usarla.
+
+QEMU no emula el reposo, así que el consumo está pendiente de medir en la placa (RNF-04).
 
 ## Pruebas
 
@@ -71,7 +89,7 @@ El dispositivo sincroniza cada 15 minutos si hay registros pendientes. Se detien
 pruebas/ejecuta.sh
 ```
 
-Comprueba en QEMU los vectores del protocolo, los cortes de escritura, el reloj y la autenticación de la tarjeta. Esta última usa una [traza pública](https://stackoverflow.com/questions/38283998). La lectura del UID se comprueba con una respuesta calculada aparte, porque no se ha encontrado una traza publicada.
+Comprueba en QEMU los vectores del protocolo, los cortes de escritura, el reloj y la autenticación y la preparación de la tarjeta. Las dos últimas usan una [traza pública](https://stackoverflow.com/questions/38283998). La lectura del UID se comprueba con una respuesta calculada aparte, porque no se ha encontrado una traza publicada.
 
 El firmware completo se prueba contra un Odoo desechable, con Docker y `odoo/secretos/` creado para una IP de red local:
 

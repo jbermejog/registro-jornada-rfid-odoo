@@ -4,4 +4,4 @@
 # Copyright (C) 2026 José Javier Bermejo González
 # SPDX-License-Identifier: LGPL-3.0-or-later
 idf_component_register(SRCS "lector.c" "desfire.c" INCLUDE_DIRS "include"
-                       REQUIRES cripto PRIV_REQUIRES pn532 esp_driver_spi)
+                       REQUIRES cripto PRIV_REQUIRES pn532 esp_driver_gpio esp_driver_spi)

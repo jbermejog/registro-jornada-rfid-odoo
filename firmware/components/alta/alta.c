@@ -14,12 +14,33 @@
 #include "almacen.h"
 #include "configuracion.h"
 #include "esp_console.h"
+#include "esp_pm.h"
+#include "esp_timer.h"
+#include "lector.h"
 #include "reloj.h"
 #include "sincroniza.h"
 
 #define LINEA_MAXIMA (2 * CA_MAXIMO + 64)
+#define ESPERA_TARJETA_US (10 * 1000000LL)
+#define VENTANA_US (5 * 60 * 1000000LL)
 
 static void (*pide_sincronizar)(void);
+static esp_pm_lock_handle_t despierto;
+static esp_timer_handle_t ventana;
+
+static void cierra_ventana(void *contexto)
+{
+    esp_pm_lock_release(despierto);
+}
+
+/** Impide el reposo, en el que el puerto serie pierde lo que recibe, hasta que venza la ventana. */
+static void abre_ventana(void)
+{
+    if (esp_timer_stop(ventana) != ESP_OK) {
+        esp_pm_lock_acquire(despierto);
+    }
+    esp_timer_start_once(ventana, VENTANA_US);
+}
 
 static void escribe_hex(const char *nombre, const uint8_t *datos, size_t longitud)
 {
@@ -59,6 +80,7 @@ static int lee_hex(const char *texto, uint8_t *datos, size_t maximo)
 
 static int responde(esp_err_t resultado)
 {
+    abre_ventana();
     printf("%s\n", resultado == ESP_OK ? "HECHO" : esp_err_to_name(resultado));
     return resultado == ESP_OK ? 0 : 1;
 }
@@ -143,6 +165,29 @@ static int orden_carga(int numero, char **valores)
     return responde(numero == 3 ? carga(valores[1], valores[2]) : ESP_ERR_INVALID_ARG);
 }
 
+static esp_err_t prepara(const char *valor)
+{
+    uint8_t clave[16];
+    if (lee_hex(valor, clave, sizeof clave) != sizeof clave) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    esp_err_t resultado = lector_enciende();
+    if (resultado != ESP_OK) {
+        return resultado;
+    }
+    int64_t limite = esp_timer_get_time() + ESPERA_TARJETA_US;
+    do {
+        resultado = lector_prepara(configuracion()->aplicacion, clave);
+    } while (resultado == ESP_ERR_NOT_FOUND && esp_timer_get_time() < limite);
+    lector_apaga();
+    return resultado;
+}
+
+static int orden_prepara(int numero, char **valores)
+{
+    return responde(numero == 2 ? prepara(valores[1]) : ESP_ERR_INVALID_ARG);
+}
+
 static int orden_hora(int numero, char **valores)
 {
     return responde(numero == 2 ? reloj_pone(strtoll(valores[1], NULL, 10)) : ESP_ERR_INVALID_ARG);
@@ -203,6 +248,8 @@ esp_err_t alta_inicia(void (*sincronizar)(void))
         {.command = "alta", .help = "Genera la identidad del dispositivo", .func = orden_alta},
         {.command = "carga", .help = "servidor, seudonimo, tarjeta, ca, aplicacion, url, red o clave_red",
          .hint = "<campo> <valor>", .func = orden_carga},
+        {.command = "prepara", .help = "Prepara la tarjeta que se acerque en 10 s",
+         .hint = "<clave de tarjeta>", .func = orden_prepara},
         {.command = "hora", .help = "Pone la hora", .hint = "<segundos UTC>", .func = orden_hora},
         {.command = "estado", .help = "Muestra la identidad y lo pendiente", .func = orden_estado},
         {.command = "sincroniza", .help = "Sincroniza ahora, aunque se hubiera detenido",
@@ -217,7 +264,19 @@ esp_err_t alta_inicia(void (*sincronizar)(void))
     opciones.prompt = "jornada>";
     opciones.max_cmdline_length = LINEA_MAXIMA;
     opciones.task_stack_size = 12288;
-    esp_err_t resultado = esp_console_new_repl_uart(&puerto, &opciones, &consola);
+    const esp_timer_create_args_t cierre = {.callback = cierra_ventana, .name = "consola"};
+    esp_err_t resultado = esp_timer_create(&cierre, &ventana);
+    if (resultado != ESP_OK) {
+        return resultado;
+    }
+#if CONFIG_PM_ENABLE
+    resultado = esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, "consola", &despierto);
+    if (resultado != ESP_OK) {
+        return resultado;
+    }
+#endif
+    abre_ventana();
+    resultado = esp_console_new_repl_uart(&puerto, &opciones, &consola);
     for (size_t i = 0; resultado == ESP_OK && i < sizeof ordenes / sizeof *ordenes; i++) {
         resultado = esp_console_cmd_register(&ordenes[i]);
     }

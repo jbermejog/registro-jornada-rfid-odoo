@@ -35,13 +35,20 @@ static const uint8_t segunda[] = {
     0xE2, 0xAE, 0x7D, 0x31, 0x29, 0x48, 0x19, 0x69, 0xE9, 0xA0, 0xC7, 0xCC, 0x89, 0x1E, 0xDF, 0x58, 0x91, 0x00};
 static const uint8_t pide_uid[] = {0x90, 0x51, 0, 0, 0};
 static uint8_t con_uid[18];
+static const uint8_t crea[] = {0x90, 0xCA, 0, 0, 5, 1, 2, 3, 0x09, 0x81, 0};
+static const uint8_t no_existe[] = {0x91, 0xA0};
+static const uint8_t clave_nueva[] = {
+    0x00, 0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80, 0x90, 0xA0, 0xB0, 0xB0, 0xA0, 0x90, 0x80};
+static const uint8_t cambia[] = {
+    0x90, 0xC4, 0,    0,    0x21, 0,    0x97, 0x41, 0x8E, 0x6C, 0xC0, 0x1C, 0x4E, 0x6F, 0xAD, 0x4D, 0x87, 0x4D, 0x8D, 0x42,
+    0x5C, 0xEA, 0x32, 0x51, 0x36, 0x11, 0x47, 0x2C, 0xDA, 0x04, 0xE3, 0x5E, 0xFB, 0x77, 0x9A, 0x7D, 0xA0, 0xE4, 0};
 
-static intercambio_t traza[4];
+static intercambio_t traza[6];
 static int paso;
 
 static esp_err_t envia(void *contexto, const uint8_t *apdu, size_t longitud, uint8_t *respuesta, size_t *recibidos)
 {
-    TEST_ASSERT_LESS_THAN(4, paso);
+    TEST_ASSERT_LESS_THAN(6, paso);
     const intercambio_t *actual = &traza[paso++];
     TEST_ASSERT_EQUAL(actual->longitud, longitud);
     TEST_ASSERT_EQUAL_MEMORY(actual->esperada, apdu, longitud);
@@ -103,9 +110,51 @@ static void test_rnf06_rechaza_un_uid_alterado(void)
     TEST_ASSERT_EQUAL(ESP_ERR_INVALID_RESPONSE, desfire_lee_uid(&tarjeta, uid));
 }
 
+static desfire_t prepara_de_fabrica(void)
+{
+    TEST_ASSERT_EQUAL(ESP_OK, cripto_guarda_clave(CLAVE_TARJETA, clave_nueva, sizeof clave_nueva));
+    traza[0] = (intercambio_t){selecciona, sizeof selecciona, no_existe, sizeof no_existe};
+    traza[1] = (intercambio_t){crea, sizeof crea, correcto, sizeof correcto};
+    traza[2] = (intercambio_t){selecciona, sizeof selecciona, correcto, sizeof correcto};
+    traza[3] = (intercambio_t){autentica, sizeof autentica, primera, sizeof primera};
+    traza[4] = (intercambio_t){continua, sizeof continua, segunda, sizeof segunda};
+    traza[5] = (intercambio_t){cambia, sizeof cambia, correcto, sizeof correcto};
+    paso = 0;
+    return (desfire_t){.envia = envia};
+}
+
+static void test_rf12_prepara_una_tarjeta_de_fabrica(void)
+{
+    desfire_t tarjeta = prepara_de_fabrica();
+    TEST_ASSERT_EQUAL(ESP_OK, desfire_prepara(&tarjeta, aplicacion, CLAVE_TARJETA, clave_nueva, aleatorio));
+    TEST_ASSERT_EQUAL(6, paso);
+}
+
+static void test_rf12_termina_una_preparacion_cortada(void)
+{
+    desfire_t tarjeta = prepara_de_fabrica();
+    paso = 2;
+    TEST_ASSERT_EQUAL(ESP_OK, desfire_prepara(&tarjeta, aplicacion, CLAVE_TARJETA, clave_nueva, aleatorio));
+    TEST_ASSERT_EQUAL(6, paso);
+}
+
+static void test_rf12_no_toca_la_tarjeta_con_datos_erroneos(void)
+{
+    const uint8_t raiz[3] = {0};
+    desfire_t tarjeta = prepara_de_fabrica();
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG,
+                      desfire_prepara(&tarjeta, aplicacion, CLAVE_TARJETA, aleatorio, aleatorio));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG,
+                      desfire_prepara(&tarjeta, raiz, CLAVE_TARJETA, clave_nueva, aleatorio));
+    TEST_ASSERT_EQUAL(0, paso);
+}
+
 void pruebas_desfire(void)
 {
     RUN_TEST(test_rf01_autentica_y_lee_el_uid);
     RUN_TEST(test_rnf06_rechaza_un_clon);
     RUN_TEST(test_rnf06_rechaza_un_uid_alterado);
+    RUN_TEST(test_rf12_prepara_una_tarjeta_de_fabrica);
+    RUN_TEST(test_rf12_termina_una_preparacion_cortada);
+    RUN_TEST(test_rf12_no_toca_la_tarjeta_con_datos_erroneos);
 }

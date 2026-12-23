@@ -131,6 +131,7 @@ class TestFirmware(unittest.TestCase):
                 self.assertIn("HECHO", placa.ordena(f"carga {campo} {valor}"), campo)
             self.assertIn("HECHO", placa.ordena(f"hora {int(time.time())}"))
             self.assertEqual(placa.estado()["completa"], "1")
+            self.assertIn("ESP_ERR_INVALID_STATE", placa.ordena(f"prepara {'00' * 16}"))
 
             self.comprueba(placa.sincroniza(), "RECHAZADO", 1)
             consola(ALTA % (identidad["identificador"], identidad["clave_publica"]))
