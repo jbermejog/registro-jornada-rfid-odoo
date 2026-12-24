@@ -18,6 +18,7 @@
 #define CON_DIRECCION BIT0
 #define SIN_RED BIT1
 #define ENCENDIDA BIT2
+#define AUSENTE BIT3
 
 static EventGroupHandle_t sucesos;
 
@@ -95,7 +96,8 @@ static void encendida(void *contexto, esp_event_base_t base, int32_t suceso, voi
 
 static void sin_red(void *contexto, esp_event_base_t base, int32_t suceso, void *datos)
 {
-    xEventGroupSetBits(sucesos, SIN_RED);
+    const wifi_event_sta_disconnected_t *corte = datos;
+    xEventGroupSetBits(sucesos, corte->reason == WIFI_REASON_NO_AP_FOUND ? SIN_RED | AUSENTE : SIN_RED);
 }
 
 esp_err_t red_inicia(void)
@@ -138,12 +140,12 @@ esp_err_t red_conecta(const char *nombre, const char *clave, int espera_ms)
     }
     xEventGroupWaitBits(sucesos, ENCENDIDA, pdFALSE, pdFALSE, pdMS_TO_TICKS(espera_ms));
     for (int i = 0; i < INTENTOS; i++) {
-        xEventGroupClearBits(sucesos, SIN_RED);
+        xEventGroupClearBits(sucesos, SIN_RED | AUSENTE);
         resultado = esp_wifi_connect();
         if (resultado == ESP_OK) {
             resultado = espera(espera_ms);
         }
-        if (resultado == ESP_OK) {
+        if (resultado == ESP_OK || xEventGroupGetBits(sucesos) & AUSENTE) {
             return resultado;
         }
     }

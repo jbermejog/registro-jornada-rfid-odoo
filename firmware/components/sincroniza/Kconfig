@@ -9,6 +9,6 @@ menu "Sincronización"
         default 30
         range 5 3600
         help
-            RF-06 exige completar la entrega en menos de 60 s desde que hay cobertura.
+            RF-06 exige completar la entrega en menos de 2 minutos desde que hay cobertura.
             Un valor menor gasta más batería fuera de ella.
 endmenu

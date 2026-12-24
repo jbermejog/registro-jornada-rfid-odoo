@@ -29,6 +29,8 @@ Son una propuesta. Se cambian con `idf.py menuconfig`, sin tocar el código.
 | DS3231 y pantalla SSD1306 (I2C) | SDA, SCL | 8, 9 |
 | Botón, a masa | | 4 |
 
+RST va al pin RSTPDN del PN532, no a RSTO, que es una salida.
+
 La PSRAM ocupa los GPIO 35 a 37. Se evitan también los de arranque (0, 3, 45 y 46), USB (19 y 20) y el puerto serie (43 y 44).
 
 ## Compilar y grabar
@@ -75,7 +77,7 @@ La clave maestra de la tarjeta sigue siendo la de fábrica: quien la tenga en la
 
 El botón abre el fichaje y alterna entre entrada y salida. Después se acerca la tarjeta. «CORRECTO» solo aparece cuando el registro está escrito y releído.
 
-El dispositivo intenta sincronizar cada 30 s mientras hay registros pendientes (`SINCRONIZA_REINTENTO_S` en `idf.py menuconfig`). Se detiene, hasta la orden `sincroniza` o un reinicio, si el servidor lo rechaza o si el lote no coincide tres veces.
+El dispositivo intenta sincronizar cada 30 s mientras hay registros pendientes (`SINCRONIZA_REINTENTO_S` en `idf.py menuconfig`). Si la red no aparece, busca una sola vez por intento. Se detiene, hasta la orden `sincroniza` o un reinicio, si el servidor lo rechaza o si el lote no coincide tres veces.
 
 ## Consumo
 
