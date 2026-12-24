@@ -128,10 +128,19 @@ static int orden_alta(int numero, char **valores)
     return responde(crea_identidad());
 }
 
+/** Tras el primer acuse verificado, lo que protege la entrega solo cambia con una baja. */
+static bool bloqueado(const char *campo)
+{
+    return almacen_base().secuencia > 0 && strcmp(campo, "red") != 0 && strcmp(campo, "clave_red") != 0;
+}
+
 static esp_err_t carga(const char *campo, const char *valor)
 {
     configuracion_t nueva = *configuracion();
     uint8_t clave[CLAVE_PUBLICA_BYTES];
+    if (bloqueado(campo)) {
+        return ESP_ERR_NOT_ALLOWED;
+    }
     if (strcmp(campo, "servidor") == 0 || strcmp(campo, "seudonimo") == 0 || strcmp(campo, "tarjeta") == 0) {
         clave_t destino = campo[0] == 't' ? CLAVE_TARJETA : campo[2] == 'r' ? CLAVE_SERVIDOR : CLAVE_SEUDONIMO;
         int longitud = lee_hex(valor, clave, sizeof clave);
@@ -167,7 +176,7 @@ static int orden_carga(int numero, char **valores)
 
 static esp_err_t prepara(const char *valor)
 {
-    uint8_t clave[16];
+    uint8_t clave[16], uid[UID_BYTES];
     if (lee_hex(valor, clave, sizeof clave) != sizeof clave) {
         return ESP_ERR_INVALID_ARG;
     }
@@ -177,9 +186,12 @@ static esp_err_t prepara(const char *valor)
     }
     int64_t limite = esp_timer_get_time() + ESPERA_TARJETA_US;
     do {
-        resultado = lector_prepara(configuracion()->aplicacion, clave);
+        resultado = lector_prepara(configuracion()->aplicacion, clave, uid);
     } while (resultado == ESP_ERR_NOT_FOUND && esp_timer_get_time() < limite);
     lector_apaga();
+    if (resultado == ESP_OK) {
+        escribe_hex("uid", uid, sizeof uid);
+    }
     return resultado;
 }
 
@@ -248,7 +260,7 @@ esp_err_t alta_inicia(void (*sincronizar)(void))
         {.command = "alta", .help = "Genera la identidad del dispositivo", .func = orden_alta},
         {.command = "carga", .help = "servidor, seudonimo, tarjeta, ca, aplicacion, url, red o clave_red",
          .hint = "<campo> <valor>", .func = orden_carga},
-        {.command = "prepara", .help = "Prepara la tarjeta que se acerque en 10 s",
+        {.command = "prepara", .help = "Prepara la tarjeta que se acerque en 10 s y muestra su UID",
          .hint = "<clave de tarjeta>", .func = orden_prepara},
         {.command = "hora", .help = "Pone la hora", .hint = "<segundos UTC>", .func = orden_hora},
         {.command = "estado", .help = "Muestra la identidad y lo pendiente", .func = orden_estado},

@@ -29,9 +29,9 @@ void lector_apaga(void);
 esp_err_t lector_lee(const uint8_t aplicacion[3], uint8_t uid[UID_BYTES]);
 
 /**
- * Busca una tarjeta y la deja lista para fichar, con la clave guardada en el dispositivo.
+ * Busca una tarjeta, la deja lista para fichar con la clave guardada y devuelve su UID real.
  *
  * Una tarjeta ya preparada no se modifica. Devuelve lo mismo que lector_lee, y ESP_ERR_INVALID_ARG
  * si la clave no es la guardada. Requiere el lector encendido.
  */
-esp_err_t lector_prepara(const uint8_t aplicacion[3], const uint8_t clave[16]);
+esp_err_t lector_prepara(const uint8_t aplicacion[3], const uint8_t clave[16], uint8_t uid[UID_BYTES]);

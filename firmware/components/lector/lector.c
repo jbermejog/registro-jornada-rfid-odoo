@@ -143,9 +143,9 @@ esp_err_t lector_lee(const uint8_t aplicacion[3], uint8_t uid[UID_BYTES])
     return resultado == ESP_OK ? autentica(&encontrada, aplicacion, uid) : resultado;
 }
 
-esp_err_t lector_prepara(const uint8_t aplicacion[3], const uint8_t clave[16])
+esp_err_t lector_prepara(const uint8_t aplicacion[3], const uint8_t clave[16], uint8_t uid[UID_BYTES])
 {
-    uint8_t uid[UID_BYTES], aleatorio[16];
+    uint8_t aleatorio[16];
     pn532_uid_t encontrada;
     desfire_t tarjeta = {.envia = envia, .contexto = pn532};
     esp_err_t resultado = busca(&encontrada);

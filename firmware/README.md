@@ -31,6 +31,8 @@ Son una propuesta. Se cambian con `idf.py menuconfig`, sin tocar el código.
 
 RST va al pin RSTPDN del PN532, no a RSTO, que es una salida.
 
+La pantalla es de 128 x 64 puntos. Para una de 128 x 32 se activa `INTERFAZ_PANTALLA_BAJA` en `idf.py menuconfig`.
+
 La PSRAM ocupa los GPIO 35 a 37. Se evitan también los de arranque (0, 3, 45 y 46), USB (19 y 20) y el puerto serie (43 y 44).
 
 ## Compilar y grabar
@@ -61,6 +63,8 @@ hora SEGUNDOS_UTC
 
 `alta` muestra el identificador, la clave pública y la huella que se registran en Odoo. El AID va en el orden en que viaja a la tarjeta, con el byte menos significativo primero. `estado`, `sincroniza` y `exporta` sirven para el mantenimiento, y `baja` borra la identidad si no queda nada pendiente.
 
+Hasta el primer acuse verificado se puede corregir cualquier dato. Después, `carga` solo admite `red` y `clave_red`, y lo demás responde `ESP_ERR_NOT_ALLOWED`. Para cambiar las claves, la aplicación, la CA o la URL hay que sincronizar lo pendiente, ejecutar `baja` y repetir el alta.
+
 ## Tarjetas
 
 Una DESFire de fábrica no sirve hasta prepararla. Con el alta hecha, escribe la orden y acerca la tarjeta antes de 10 s:
@@ -69,7 +73,7 @@ Una DESFire de fábrica no sirve hasta prepararla. Con el alta hecha, escribe la
 prepara CLAVE_DE_16_BYTES
 ```
 
-La clave es la misma que se dio en `carga tarjeta`. Hay que repetirla porque el dispositivo no puede leer la que guarda, y si no coincide no toca la tarjeta. La orden crea la aplicación, cambia la clave de fábrica y comprueba el resultado. Se puede repetir sobre una tarjeta ya preparada o tras un corte.
+La clave es la misma que se dio en `carga tarjeta`. Hay que repetirla porque el dispositivo no puede leer la que guarda, y si no coincide no toca la tarjeta. La orden crea la aplicación, cambia la clave de fábrica, comprueba el resultado y muestra el UID, que Odoo pide para asignar la tarjeta. Se puede repetir sobre una tarjeta ya preparada o tras un corte.
 
 La clave maestra de la tarjeta sigue siendo la de fábrica: quien la tenga en la mano puede borrarla, pero no clonarla.
 

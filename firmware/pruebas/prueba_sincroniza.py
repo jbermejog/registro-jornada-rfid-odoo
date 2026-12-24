@@ -138,6 +138,9 @@ class TestFirmware(unittest.TestCase):
             self.comprueba(placa.sincroniza(), "ACUSE_NO_VALIDO", 1)
             placa.ordena(f"carga servidor {public_key_bytes(firma.public_key()).hex()}")
             self.comprueba(placa.sincroniza(), "ACEPTADO", 0)
+            for campo in ("servidor", "seudonimo", "tarjeta", "aplicacion", "ca", "url"):
+                self.assertIn("ESP_ERR_NOT_ALLOWED", placa.ordena(f"carga {campo} 00"), campo)
+            self.assertIn("HECHO", placa.ordena("carga clave_red emulada"))
 
             placa.ordena(f"hora {int(time.time()) - 60}")
             estado = placa.sincroniza()
@@ -154,6 +157,7 @@ class TestFirmware(unittest.TestCase):
             placa = Placa(carpeta, servidor)
             estado = placa.estado()
             self.assertEqual(estado["huella"], identidad["huella"])
+            self.assertIn("ESP_ERR_NOT_ALLOWED", placa.ordena("carga servidor 00"))
             self.assertEqual((estado["arranques"], estado["pendientes"]), ("2", "1"))
             self.assertEqual(placa.ordena("exporta").split("registro ")[1], exportado.split("registro ")[1])
             placa.ordena(f"hora {int(time.time())}")
@@ -161,6 +165,9 @@ class TestFirmware(unittest.TestCase):
             self.comprueba(placa.sincroniza(), "ACEPTADO", 0)
             self.assertEqual(placa.estado()["acusada"], "6")
             self.assertIn("ESP_ERR_INVALID_STATE", placa.ordena("alta"))
+            for orden in ("baja", "alta", f"carga servidor {identidad['clave_publica']}"):
+                self.assertIn("HECHO", placa.ordena(orden), orden)
+            self.assertNotEqual(placa.estado()["huella"], identidad["huella"])
         recuento = consola(RECUENTO).split("RECUENTO", 1)[1]
         self.assertEqual(recuento.count("0102" + identidad["identificador"]), 6)
 

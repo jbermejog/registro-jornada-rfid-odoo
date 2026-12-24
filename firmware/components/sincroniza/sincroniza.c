@@ -48,7 +48,9 @@ static int recibe(esp_http_client_handle_t cliente, uint8_t *respuesta, size_t e
                           || esp_http_client_read(cliente, (char *)&sobra, 1) != 0)) {
         codigo = 0;
     }
-    esp_http_client_close(cliente);
+    if (codigo != 200) {
+        esp_http_client_close(cliente);
+    }
     return codigo;
 }
 

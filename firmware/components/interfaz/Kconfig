@@ -13,6 +13,9 @@ menu "Botón, pantalla y bus I2C"
     config INTERFAZ_PANTALLA
         hex "Dirección I2C de la pantalla SSD1306"
         default 0x3C
+    config INTERFAZ_PANTALLA_BAJA
+        bool "Pantalla de 128 x 32 puntos, en lugar de 128 x 64"
+        default n
     config INTERFAZ_BOTON
         int "GPIO del botón, que conecta a masa"
         default 4

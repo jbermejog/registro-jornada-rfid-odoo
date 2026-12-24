@@ -106,7 +106,7 @@ static void tarea_sincroniza(void *contexto)
             no_coincide = resultado == SINC_NO_COINCIDE ? no_coincide + 1 : 0;
             detenida = resultado == SINC_RECHAZADO || no_coincide >= NO_COINCIDE_MAXIMO;
             if (resultado != SINC_NADA && resultado != SINC_SIN_SERVIDOR) {
-                hay_error = resultado > SINC_SIN_SERVIDOR;
+                hay_error = resultado == SINC_CUARENTENA || resultado > SINC_SIN_SERVIDOR;
             }
         }
         ulTaskNotifyTake(pdTRUE, detenida ? portMAX_DELAY : pdMS_TO_TICKS(CONFIG_SINCRONIZA_REINTENTO_S * 1000));

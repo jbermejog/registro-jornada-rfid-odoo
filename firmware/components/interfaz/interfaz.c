@@ -22,7 +22,15 @@
 #include "sdkconfig.h"
 
 #define ANCHO 128
+#if CONFIG_INTERFAZ_PANTALLA_BAJA
+#define ALTO 32
+#define PAGINA_PRIMERA 0
+#define PAGINA_SEGUNDA 2
+#else
 #define ALTO 64
+#define PAGINA_PRIMERA 1
+#define PAGINA_SEGUNDA 5
+#endif
 #define ESCALA 2
 #define REBOTE_US 50000
 
@@ -138,8 +146,8 @@ void interfaz_muestra(const char *primera, const char *segunda)
         return;
     }
     memset(puntos, 0, sizeof puntos);
-    dibuja(primera, 1);
-    dibuja(segunda, 5);
+    dibuja(primera, PAGINA_PRIMERA);
+    dibuja(segunda, PAGINA_SEGUNDA);
     esp_lcd_panel_draw_bitmap(pantalla, 0, 0, ANCHO, ALTO, puntos);
     esp_lcd_panel_disp_on_off(pantalla, true);
 }

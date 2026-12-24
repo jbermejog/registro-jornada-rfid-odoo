@@ -91,7 +91,7 @@ Estados: **M2** se mitiga en la fase 2, **M3** se mitiga en la fase 3, **R** rie
 |---|---|---|---|---|---|
 | AM-25 | Un usuario sin permiso resuelve cuarentenas o da de alta dispositivos | A | Grupos separados, comprobados en el servidor | RF-08, RF-11 | M2 |
 | AM-26 | Se inyecta código por el punto de recepción | E | Formato binario de longitud fija, validación previa y acceso a datos mediante el ORM | RNF-13 | M2 |
-| AM-27 | Se usa JTAG o el puerto serie para controlar el dispositivo | L | Desactivación de la depuración al grabar los eFuses | RNF-09, RF-11 | M3 |
+| AM-27 | Se usa JTAG o el puerto serie para controlar el dispositivo | L | Claves, CA y URL bloqueadas en la consola tras el primer acuse (fase 2). Desactivación de la depuración al grabar los eFuses | RNF-09, RF-11 | M3 |
 
 ### Amenaza cuántica
 
