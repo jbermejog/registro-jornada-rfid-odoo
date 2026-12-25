@@ -12,7 +12,7 @@ from odoo.exceptions import UserError
 from ..protocolo import ENTRADA, FICHAJE
 
 REPETICION = timedelta(minutes=5)
-JORNADA_MAXIMA = timedelta(hours=12)
+JORNADA_MAXIMA = timedelta(hours=16)
 
 
 class Asistencia(models.Model):
@@ -42,7 +42,10 @@ class Asistencia(models.Model):
             self._abre_incidencia(registro, 'asistencia', str(error))
 
     def _aplica(self, registro, empleado):
-        """Abre o cierra la asistencia. Agrupa el gesto repetido en menos de cinco minutos."""
+        """Abre o cierra la asistencia. Agrupa el gesto repetido en menos de cinco minutos.
+
+        Una salida no cierra una entrada de hace más de 16 horas, porque sería de otra jornada.
+        """
         ultima = self.search(
             [('employee_id', '=', empleado.id), ('check_in', '<=', registro.hora)],
             order='check_in desc, id desc', limit=1)
@@ -55,6 +58,9 @@ class Asistencia(models.Model):
             })
             return
         entrada = self._entrada_rechazada(registro, empleado, ultima)
+        inicio = entrada.hora or ultima.filtered(lambda a: not a.check_out).check_in
+        if inicio and registro.hora - inicio > JORNADA_MAXIMA:
+            raise UserError(self.env._('La entrada pendiente es de hace más de 16 horas.'))
         if entrada:
             self.create({
                 'employee_id': empleado.id, 'check_in': entrada.hora, 'check_out': registro.hora,

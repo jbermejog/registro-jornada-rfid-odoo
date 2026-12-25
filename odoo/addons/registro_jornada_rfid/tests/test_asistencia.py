@@ -84,6 +84,22 @@ class TestAsistencia(Caso):
         self.assertIsNone(self.duraciones()[0])
         self.assertEqual(self.motivos(), ['asistencia'])
 
+    def test_rf05_salida_y_entrada_olvidadas(self):
+        self.dias((57, 1), (25, 2))
+        self.assertEqual(self.duraciones(), [None])
+        self.assertEqual(self.motivos(), ['asistencia'])
+        self.dias((9, 1), (1, 2))
+        self.assertEqual(self.duraciones(), [None, 8])
+
+    def test_rf05_entrada_rechazada_de_otro_dia(self):
+        self.dias((57, 1), (33, 1), (9, 2))
+        self.assertEqual(self.duraciones(), [None])
+        self.assertEqual(self.motivos(), ['asistencia'] * 2)
+
+    def test_rf05_jornada_larga(self):
+        self.dias((17, 1), (1.02, 1), (1, 2))
+        self.assertEqual(self.duraciones(), [16])
+
     def test_rf08_solo_salida(self):
         self.simulado.ficha(self.ahora - 60, tipo=2)
         self.assertEqual(self.envia()[0], 200)
