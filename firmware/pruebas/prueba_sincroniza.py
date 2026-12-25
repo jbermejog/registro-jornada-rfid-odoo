@@ -9,6 +9,7 @@ La red, el reloj y la flash son emulados. No hay lector, así que los registros
 son las incidencias que el propio firmware anota.
 """
 
+import re
 import subprocess
 import sys
 import tempfile
@@ -88,12 +89,12 @@ class Placa:
         self.leido = 0
         self.espera("jornada>")
 
-    def espera(self, *textos, limite=60):
-        """Espera uno de los textos y devuelve lo recibido desde la última llamada."""
+    def espera(self, patron, limite=60):
+        """Espera el patrón y devuelve lo recibido desde la última llamada."""
         final = time.monotonic() + limite
         while time.monotonic() < final:
             nuevo = Path(self.salida.name).read_bytes()[self.leido:].decode(errors="replace")
-            if any(texto in nuevo for texto in textos):
+            if re.search(patron, nuevo):
                 self.leido += len(nuevo.encode()) if "\ufffd" not in nuevo else len(nuevo)
                 return nuevo
             time.sleep(0.1)
@@ -107,7 +108,7 @@ class Placa:
             time.sleep(0.02)
         self.proceso.stdin.write(b"\n")
         self.proceso.stdin.flush()
-        return self.espera("HECHO", "ESP_ERR", "ESP_FAIL")
+        return self.espera(r"(HECHO|ESP_ERR\w*|ESP_FAIL)\r?\n")
 
     def estado(self):
         """Devuelve los campos de la orden estado."""
