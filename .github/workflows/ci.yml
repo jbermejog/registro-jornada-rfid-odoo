@@ -63,10 +63,11 @@ jobs:
           enable-cache: false
       - run: >-
           docker run --rm -v "$PWD:/repo" -w /repo/firmware espressif/idf:v6.1.1
-          bash -c 'idf.py build && pruebas/ejecuta.sh && pruebas/compila_qemu.sh'
+          bash -c 'idf.py build && pruebas/ejecuta.sh && pruebas/compila_qemu.sh
+          && pruebas/compila_qemu.sh cifrado'
       - run: bash preparar.sh 192.168.1.42
         working-directory: odoo
       - run: cp .env.example .env
         working-directory: odoo
-      - run: uv run --no-project --with cryptography python3 -m unittest -v prueba_sincroniza
+      - run: uv run --no-project --with cryptography python3 -m unittest -v prueba_sincroniza prueba_cifrado
         working-directory: firmware/pruebas
