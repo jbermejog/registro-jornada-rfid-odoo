@@ -74,6 +74,16 @@ class TestAsistencia(Caso):
         self.assertEqual(self.duraciones(), [9])
         self.assertFalse(self.motivos())
 
+    def test_rf05_entrada_pulsada_al_salir(self):
+        self.dias((9, 1), (1.05, 1), (1.02, 1), (1, 2), (0.99, 2))
+        self.assertEqual(self.duraciones(), [8])
+        self.assertEqual(self.motivos(), ['asistencia'] * 2)
+
+    def test_rf05_entrada_corregida_no_cierra_otro_dia(self):
+        self.dias((25, 1), (1.02, 1), (1, 2))
+        self.assertIsNone(self.duraciones()[0])
+        self.assertEqual(self.motivos(), ['asistencia'])
+
     def test_rf08_solo_salida(self):
         self.simulado.ficha(self.ahora - 60, tipo=2)
         self.assertEqual(self.envia()[0], 200)

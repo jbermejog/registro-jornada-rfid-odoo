@@ -12,6 +12,7 @@ from odoo.exceptions import UserError
 from ..protocolo import ENTRADA, FICHAJE
 
 REPETICION = timedelta(minutes=5)
+JORNADA_MAXIMA = timedelta(hours=12)
 
 
 class Asistencia(models.Model):
@@ -72,7 +73,8 @@ class Asistencia(models.Model):
         """Busca la entrada posterior a la última asistencia que Odoo rechazó por otra abierta.
 
         Sin ella, una salida olvidada haría que la de otro día cerrase la jornada antigua.
-        Si el gesto se repitió, devuelve el primero.
+        Si el gesto se repitió, devuelve el primero. Si la salida llega en menos de cinco minutos
+        y la asistencia abierta es de la misma jornada, la entrada fue un error de botón y no se usa.
         """
         tarjetas = self.env['registro.jornada.tarjeta'].search([('employee_id', '=', empleado.id)])
         desde = max(ultima.check_in, ultima.check_out or ultima.check_in) if ultima else False
@@ -83,6 +85,9 @@ class Asistencia(models.Model):
             lambda r: tarjetas._empleado(r.tarjeta, r.hora) == empleado
             and not self.search_count([('registro_entrada_id', '=', r.id)], limit=1))
         elegida = entradas[:1]
+        if (elegida and ultima and not ultima.check_out and registro.hora - elegida.hora <= REPETICION
+                and registro.hora - ultima.check_in <= JORNADA_MAXIMA):
+            return entradas.browse()
         for entrada in entradas[1:]:
             if elegida.hora - entrada.hora > REPETICION:
                 break
