@@ -9,7 +9,8 @@
 
 #include <string.h>
 
-#define ALGORITMO_ECDSA PSA_ALG_ECDSA(PSA_ALG_SHA_256)
+/* Determinista (RFC 6979), para que la firma no dependa de la aleatoriedad del chip. */
+#define ALGORITMO_ECDSA PSA_ALG_DETERMINISTIC_ECDSA(PSA_ALG_SHA_256)
 #define ALGORITMO_HMAC PSA_ALG_HMAC(PSA_ALG_SHA_256)
 
 static esp_err_t error(psa_status_t estado)

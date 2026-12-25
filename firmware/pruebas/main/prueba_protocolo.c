@@ -105,6 +105,16 @@ static void test_rf04_firma_propia(void)
     TEST_ASSERT_NOT_EQUAL(ESP_OK, cripto_verifica(CLAVE_SERVIDOR, lotes_1_cierre, CIERRE_BYTES, firmas));
 }
 
+static void test_rf04_firma_determinista(void)
+{
+    uint8_t una[FIRMAS_BYTES], otra[FIRMAS_BYTES];
+    TEST_ASSERT_EQUAL(ESP_OK, cripto_firma(lotes_0_cierre, CIERRE_BYTES, una));
+    TEST_ASSERT_EQUAL(ESP_OK, cripto_firma(lotes_0_cierre, CIERRE_BYTES, otra));
+    TEST_ASSERT_EQUAL_MEMORY(una, otra, FIRMAS_BYTES);
+    TEST_ASSERT_EQUAL(ESP_OK, cripto_firma(lotes_1_cierre, CIERRE_BYTES, otra));
+    TEST_ASSERT_NOT_EQUAL(0, memcmp(una, otra, FIRMAS_BYTES));
+}
+
 static void test_rnf05_clave_no_exportable(void)
 {
     uint8_t privada[32];
@@ -130,6 +140,7 @@ void pruebas_protocolo(void)
     RUN_TEST(test_rf05_acuse_del_vector);
     RUN_TEST(test_rf05_firma_del_servidor);
     RUN_TEST(test_rf04_firma_propia);
+    RUN_TEST(test_rf04_firma_determinista);
     RUN_TEST(test_rnf05_clave_no_exportable);
     RUN_TEST(test_rf01_seudonimo_del_vector);
 }

@@ -25,7 +25,7 @@ El protocolo lleva los fichajes desde el dispositivo hasta Odoo aunque pasen hor
 
 La clave del servidor queda fuera de la base de datos para que no viaje en sus copias de seguridad. En el alta, la pantalla muestra la huella de la clave pública del dispositivo y el administrador la compara con la que registra Odoo.
 
-**Codificación.** La clave pública ocupa 65 bytes, `0x04 || X || Y`, y quien la recibe comprueba que el punto pertenece a la curva. La firma ECDSA ocupa 64 bytes, `r || s`. El identificador de clave son los 8 primeros bytes de SHA-256 de la clave pública y solo sirve para elegirla. La huella que se compara en el alta es el SHA-256 completo, de 32 bytes.
+**Codificación.** La clave pública ocupa 65 bytes, `0x04 || X || Y`, y quien la recibe comprueba que el punto pertenece a la curva. La firma ECDSA ocupa 64 bytes, `r || s`. El dispositivo firma con ECDSA determinista ([RFC 6979](https://www.rfc-editor.org/rfc/rfc6979)), que no necesita un número aleatorio en cada firma y se verifica igual. El identificador de clave son los 8 primeros bytes de SHA-256 de la clave pública y solo sirve para elegirla. La huella que se compara en el alta es el SHA-256 completo, de 32 bytes.
 
 ## 3. Formatos
 
