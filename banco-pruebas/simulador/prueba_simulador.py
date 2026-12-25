@@ -154,16 +154,24 @@ class TestSimulador(unittest.TestCase):
             {"registros": registros, "asistencias": [True], "incidencias": [["incompleta", 2]]})
 
     def test_rnf11_limite_de_peticiones(self):
-        for ruta in ("/sesion", "/sesion/"):
-            time.sleep(60)
-            servidor, codigos = remoto(), []
-            for _ in range(15):
+        time.sleep(60)
+        servidor = remoto()
+
+        def pide(ruta, veces):
+            codigos = []
+            for _ in range(veces):
                 conexion = servidor._conecta()
                 conexion.request("POST", ruta, b"SESI\x01" + bytes(16))
                 codigos.append(conexion.getresponse().status)
                 conexion.close()
-            self.assertGreaterEqual(codigos.count(429), 4, ruta)
-            self.assertEqual(set(codigos), {403, 429}, ruta)
+            return codigos
+
+        codigos = pide("/sesion", 15)
+        self.assertGreaterEqual(codigos.count(429), 4)
+        self.assertEqual(set(codigos), {403, 429})
+        for ruta in ("/sesion/", "/en/sesion", "/en/sesion/", "//sesion", "/en//sesion", "/en/%73esion", "/en/lote"):
+            with self.subTest(ruta=ruta):
+                self.assertIn(429, pide(ruta, 3))
 
     def test_rnf10_dispositivo_sin_alta(self):
         dispositivo, servidor, _registros = self.prepara("sin_alta")
