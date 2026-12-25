@@ -65,7 +65,7 @@ carga clave_red CLAVE
 hora SEGUNDOS_UTC
 ```
 
-`alta` muestra el identificador, la clave pública y la huella que se registran en Odoo. El AID va en el orden en que viaja a la tarjeta, con el byte menos significativo primero. `estado`, `sincroniza` y `exporta` sirven para el mantenimiento, y `baja` borra la identidad si no queda nada pendiente.
+`alta` genera la clave con la fuente de entropía interna del chip encendida, porque la radio está apagada y [ESP-IDF](https://docs.espressif.com/projects/esp-idf/en/v6.1.1/esp32s3/api-reference/system/random.html) solo garantiza números aleatorios con una de las dos. Muestra el identificador, la clave pública y la huella que se registran en Odoo. El AID va en el orden en que viaja a la tarjeta, con el byte menos significativo primero. `estado`, `sincroniza` y `exporta` sirven para el mantenimiento, y `baja` borra la identidad si no queda nada pendiente.
 
 Hasta el primer acuse verificado se puede corregir cualquier dato. Después, `carga` solo admite `red` y `clave_red`, y lo demás responde `ESP_ERR_NOT_ALLOWED`. Para cambiar las claves, la aplicación, la CA o la URL hay que sincronizar lo pendiente, ejecutar `baja` y repetir el alta.
 

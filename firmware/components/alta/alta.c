@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "almacen.h"
+#include "bootloader_random.h"
 #include "configuracion.h"
 #include "esp_console.h"
 #include "esp_pm.h"
@@ -123,9 +124,13 @@ static esp_err_t crea_identidad(void)
     return resultado == ESP_OK ? almacen_inicia(nueva.dispositivo, publica) : resultado;
 }
 
+/** Sin la radio, el generador del chip solo es aleatorio con la fuente de entropía interna encendida. */
 static int orden_alta(int numero, char **valores)
 {
-    return responde(crea_identidad());
+    bootloader_random_enable();
+    esp_err_t resultado = crea_identidad();
+    bootloader_random_disable();
+    return responde(resultado);
 }
 
 /** Tras el primer acuse verificado, lo que protege la entrega solo cambia con una baja. */

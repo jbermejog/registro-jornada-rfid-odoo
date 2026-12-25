@@ -4,4 +4,4 @@
 # Copyright (C) 2026 José Javier Bermejo González
 # SPDX-License-Identifier: LGPL-3.0-or-later
 idf_component_register(SRCS "alta.c" INCLUDE_DIRS "include"
-                       PRIV_REQUIRES console almacen configuracion esp_pm esp_timer lector reloj sincroniza)
+                       PRIV_REQUIRES bootloader_support console almacen configuracion esp_pm esp_timer lector reloj sincroniza)
