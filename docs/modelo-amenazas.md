@@ -54,8 +54,8 @@ Estados: **M2** se mitiga en la fase 2, **M3** se mitiga en la fase 3, **R** rie
 | AM-07 | Se reescribe la cadena en la flash antes de firmar | L, A | Cifrado de flash y arranque seguro | RNF-05, RNF-09 | M3 |
 | AM-08 | Se modifican registros en PostgreSQL | A | La firma guardada permite comprobarlos con la clave pública | RF-03, RF-08 | M2 |
 | AM-09 | Se restaura una copia antigua de Odoo | A | El lote incluye el último acuse del servidor | RF-04, RF-08 | M2 |
-| AM-10 | El servidor desplaza el reloj en pasos pequeños y repetidos | A | Límite de 120 s por ajuste y de 120 s acumulados en 30 días (apartado 4) | RF-09 | M2 |
-| AM-11 | Se manipula el RTC o su pila | L, T | Incidencia de parada del reloj, contador de arranques y desfase medido. No se impide, se detecta | RF-09 | R |
+| AM-10 | El servidor desplaza el reloj en pasos pequeños y repetidos | A | Límite de 120 s por ajuste y de 120 s acumulados en 30 días (apartado 4), y contraste con NTP cuando hay salida a Internet | RF-09 | M2 |
+| AM-11 | Se manipula el RTC o su pila | L, T | Incidencia en Odoo si el reloj se para, se cambia o retrocede, contador de arranques y desfase medido. No se impide, se detecta | RF-09 | R |
 | AM-12 | Se carga un firmware modificado | L, A | Arranque seguro y actualización firmada | RNF-09 | M3 |
 
 ### Repudio
@@ -71,17 +71,18 @@ Estados: **M2** se mitiga en la fase 2, **M3** se mitiga en la fase 3, **R** rie
 | Id | Amenaza | Atacante | Tratamiento | Requisito | Estado |
 |---|---|---|---|---|---|
 | AM-16 | Se captura el tráfico | E | TLS 1.3 | RNF-06 | M2 |
-| AM-17 | Se vuelca la flash y se leen los fichajes o la clave de firma | L | Cifrado de flash y seudónimos | RNF-05, RNF-07 | M3 |
-| AM-18 | Se extraen las credenciales WiFi | L | Almacenamiento cifrado, rotación y baja del dispositivo | RNF-05, RF-13 | M3 |
+| AM-17 | Se vuelca la flash y se leen los fichajes o la clave de firma | L | Cifrado de flash, del almacén de claves (NVS) y seudónimos. Implementado y probado en QEMU, sin grabar en la placa | RNF-05, RNF-07 | M3 |
+| AM-18 | Se extraen las credenciales WiFi | L | NVS cifrado (implementado y probado en QEMU, sin grabar en la placa), rotación y baja del dispositivo | RNF-05, RF-13 | M3 |
 | AM-19 | Se extrae la clave de las tarjetas de un dispositivo robado | L | Clave distinta por tarjeta, derivada de un secreto en eFuse que el software no puede leer (apartado 5) | RF-12 | M3 |
-| AM-20 | Un usuario de Odoo consulta fichajes sin necesitarlo | A | Grupos de permisos y conservación limitada | RNF-07, RNF-14 | M2 |
+| AM-20 | Un usuario de Odoo consulta fichajes sin necesitarlo | A | Grupos de permisos y borrado a los cuatro años con aprobación | RNF-07, RNF-14 | M2 |
+| AM-29 | Se sigue al dispositivo por sus sondeos WiFi, o se identifica por ellos a la empresa | E | Búsqueda pasiva, que no emite nada hasta oír la red de la empresa, y nombre de red neutro (protocolo, apartado 7) | RNF-11 | M2 |
 
 ### Denegación de servicio
 
 | Id | Amenaza | Atacante | Tratamiento | Requisito | Estado |
 |---|---|---|---|---|---|
 | AM-21 | Se llena la memoria por falta de sincronización | T | Un megabyte guarda unos 9.200 registros. Aviso en pantalla al 80 % | RF-02, RF-10 | M2 |
-| AM-22 | Se envían lotes basura al servidor | E | Tamaño máximo, verificación de firma antes de guardar y límite de peticiones en nginx | RNF-11 | M2 |
+| AM-22 | Se envían lotes basura al servidor | E | Tamaño máximo, verificación de firma antes de guardar y límite de peticiones en nginx, también con barra final | RNF-11 | M2 |
 | AM-23 | Se bloquea la red WiFi | E | El dispositivo conserva los fichajes y reintenta | RF-02, RF-07 | M2 |
 | AM-24 | Avería, pérdida o robo con fichajes sin sincronizar | L | Sincronización diaria, que limita la pérdida a una jornada | RF-06 | R |
 
@@ -101,9 +102,11 @@ Estados: **M2** se mitiga en la fase 2, **M3** se mitiga en la fase 3, **R** rie
 
 ## 4. Hallazgo sobre el ajuste del reloj (AM-10)
 
-El límite de 120 s se aplica a cada sincronización. Con una sincronización diaria, un servidor manipulado podría mover el reloj **una hora en 30 días** sin superar nunca el límite. Los ajustes quedan anotados en la cadena, pero nadie los revisa de forma automática.
+El límite de 120 s se aplica a cada sincronización. Con una sincronización diaria, un servidor manipulado podría mover el reloj **una hora en 30 días** sin superar nunca el límite. Los ajustes quedan anotados en la cadena y cada uno abre una incidencia en Odoo, pero la revisa la propia empresa.
 
 Un DS3231 dentro de especificación, a ±3,5 ppm, se desvía unos 9 s en 30 días. Por eso existe un segundo límite, **120 s acumulados en 30 días**, que comprueba el propio dispositivo. Al superarlo no ajusta el reloj, muestra error y exige el puerto serie.
+
+El contraste con NTP añade una referencia ajena a la empresa. Si la hora de Odoo se aparta más de 5 s de la del Real Instituto y Observatorio de la Armada, el dispositivo no corrige el reloj. Solo actúa cuando NTP responde, de modo que quien controle la red puede anularlo cortando esa respuesta, y entonces quedan los límites anteriores.
 
 ## 5. Clave de las tarjetas (AM-19)
 

@@ -16,7 +16,8 @@ Firmware en C sobre ESP-IDF 6.1.1 para ESP32-S3-WROOM-1 N16R8: autenticación de
 | `reloj` | DS3231, incidencias de reloj y límite de ajuste |
 | `lector` | PN532 por SPI, preparación de tarjetas, autenticación AES y lectura del UID real |
 | `interfaz` | Pantalla y botón |
-| `red`, `sincroniza` | WiFi solo mientras hay algo que enviar, y entrega del lote |
+| `red`, `sincroniza` | WiFi solo mientras hay algo que enviar, entrega del lote y contraste de la hora con NTP |
+| `alimentacion` | Detección opcional de los 5 V del cargador |
 | `alta`, `configuracion` | Consola del puerto serie y datos del alta |
 
 ## Conexiones
@@ -28,8 +29,11 @@ Son una propuesta. Se cambian con `idf.py menuconfig`, sin tocar el código.
 | PN532 (SPI) | SCK, MISO, MOSI, SS, RST | 12, 13, 11, 10, 14 |
 | DS3231 y pantalla SSD1306 (I2C) | SDA, SCL | 8, 9 |
 | Botón, a masa | | 4 |
+| 5 V del cargador, opcional | Divisor de 100 kΩ a los 5 V y 150 kΩ a masa | 5, sin activar |
 
 RST va al pin RSTPDN del PN532, no a RSTO, que es una salida.
+
+El divisor avisa de que se ha enchufado el cargador, para buscar la red sin esperar. Se activa poniendo 5 en `ALIMENTACION_GPIO` en `idf.py menuconfig`, «Alimentación externa». Toma la tensión en la **entrada** del cargador, no en la salida de un elevador, que siempre tiene 5 V. Con esos valores el pin recibe 3,0 V a 5,0 V y 3,3 V a 5,5 V. **Nunca conectes los 5 V directamente al pin.**
 
 La pantalla es de 128 x 64 puntos. Para una de 128 x 32 se activa `INTERFAZ_PANTALLA_BAJA` en `idf.py menuconfig`.
 
@@ -81,7 +85,11 @@ La clave maestra de la tarjeta sigue siendo la de fábrica: quien la tenga en la
 
 El botón abre el fichaje y alterna entre entrada y salida. Después se acerca la tarjeta. «CORRECTO» solo aparece cuando el registro está escrito y releído.
 
-El dispositivo intenta sincronizar cada 30 s mientras hay registros pendientes (`SINCRONIZA_REINTENTO_S` en `idf.py menuconfig`). Si la red no aparece, busca una sola vez por intento. Se detiene, hasta la orden `sincroniza` o un reinicio, si el servidor lo rechaza o si el lote no coincide tres veces.
+El dispositivo busca la red cada 5 min mientras hay registros pendientes. El intervalo, de 1 a 60 min, se cambia en `idf.py menuconfig`, «Sincronización». Si la red aparece y la entrega falla, la repite una vez a los 30 s. Al enchufar el cargador, si está montado el divisor, busca en el momento.
+
+La búsqueda es pasiva, para no difundir la MAC ni el nombre de la red fuera de la empresa. **La red no puede tener el nombre oculto.** Después de entregar el lote, contrasta la hora con `ntp.roa.es`, que necesita DNS y salida por UDP 123.
+
+La sincronización se detiene, hasta la orden `sincroniza` o un reinicio, si el servidor lo rechaza o si el lote no coincide tres veces.
 
 ## Consumo
 
@@ -104,3 +112,17 @@ pruebas/compila_qemu.sh
 cd pruebas
 uv run --no-project --with cryptography python3 -m unittest -v prueba_sincroniza
 ```
+
+La prueba incluye un servidor NTP de ensayo en la IP 192.168.1.42, que está fijada en `sdkconfig.qemu`. Si `odoo/secretos/` se creó para otra IP, cámbiala también ahí.
+
+## Cifrado de la flash
+
+`sdkconfig.cifrado` activa el cifrado de la flash y de NVS. **No lo uses en una placa hasta la tercera fase: en el primer arranque quema eFuses y no tiene vuelta atrás.** En QEMU los eFuses son un fichero:
+
+```bash
+pruebas/compila_qemu.sh cifrado
+cd pruebas
+uv run --no-project --with cryptography python3 -m unittest -v prueba_cifrado
+```
+
+La prueba vuelca la flash y comprueba que no se leen los registros, las claves, la red ni el programa, y que los datos siguen ahí tras reiniciar.

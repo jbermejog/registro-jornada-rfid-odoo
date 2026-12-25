@@ -79,11 +79,11 @@ La clave pública entra con sus 65 bytes. Los prefijos impiden que un hash calcu
 | último acuse | 8 + 32 | Secuencia y hash del último acuse recibido |
 | reto | 32 | Valor aleatorio que envió el servidor |
 
-La hora del cierre se valida como la de los registros, y antes de calcular el desfase.
+La hora del cierre se valida como la de los registros.
 
 ### 3.4. Acuse (123 bytes)
 
-Contiene la marca «ACUS», versión, conjunto de algoritmos, dispositivo, rango de secuencias, número de registros, hash final, estado (1 aceptado, 2 en cuarentena), hora del servidor, desfase medido y reto. Lo firma el servidor. El desfase es la hora del servidor menos la del dispositivo, y vale 0 si la hora del cierre no es válida.
+Contiene la marca «ACUS», versión, conjunto de algoritmos, dispositivo, rango de secuencias, número de registros, hash final, estado (1 aceptado, 2 en cuarentena), hora del servidor, desfase medido y reto. Lo firma el servidor. El desfase es la hora en que el servidor emitió el reto menos la del cierre, que el dispositivo lee al recibirlo. Así no cuenta lo que tarda en llegar el lote. Se mide también si el reloj va adelantado y el lote queda en cuarentena. Solo vale 0 si la hora del cierre queda fuera del intervalo de 2026 a 2099.
 
 ### 3.5. Firmas y algoritmos
 
@@ -109,12 +109,14 @@ Los campos van seguidos, sin separadores. Una lista de firmas es su número (1 b
 |---|---|---|
 | Petición `/sesion` | «SESI» (4), versión (1), dispositivo (16) | 21 |
 | Respuesta `/sesion` | «RETO» (4), versión (1), reto (32) | 37 |
-| Petición `/lote` | Cierre (190), firmas, registros (67 cada uno), hay acuse previo (1) y, si vale 1, acuse (123) y sus firmas | 13.866 con 200 registros |
+| Petición `/lote` | Cierre (190), firmas, registros (67 cada uno, seguido de su hash de 32), hay acuse previo (1) y, si vale 1, acuse (123) y sus firmas | 20.266 con 200 registros |
 | Respuesta `/lote` | Acuse (123), firmas y hay configuración (1) | 200 |
 
 Los tamaños corresponden al conjunto 1. Los errores llevan solo el código HTTP. El dispositivo borra únicamente con un acuse verificado, nunca por el código recibido.
 
-**Límite de peticiones.** nginx admite 10 por minuto y por IP entre `/sesion` y `/lote`, y responde 429 al superarlo. El dispositivo conserva los registros y reintenta más tarde.
+**Hash de cada registro.** El cierre firmado solo lleva el hash final, que revela que algo cambió, pero no dónde. Con el hash intermedio junto a cada registro, el servidor recalcula la cadena y señala el primero que no coincide. Si faltan o sobran registros, señala la primera secuencia afectada. Los hashes intermedios no están firmados: la posición orienta a quien investiga la incidencia, mientras que la integridad sigue dependiendo del hash final. Quien altere a la vez un registro y su hash también se detecta, aunque la posición señalada será la del registro siguiente o, si no lo hay, ninguna.
+
+**Límite de peticiones.** nginx admite 10 seguidas por IP entre `/sesion` y `/lote`, con o sin barra final, y repone una cada 6 s. En el primer minuto pueden pasar hasta 19 y después, 10 por minuto. Al superarlo responde 429. El dispositivo conserva los registros y reintenta más tarde.
 
 **Reto.** Queda ligado al dispositivo que lo pidió, caduca a los 5 minutos y sirve una vez. Cada dispositivo puede tener 100 vivos. Al pedir otro se descarta el más antiguo. Un dispositivo sin alta o revocado recibe un 403 y no se guarda reto.
 
@@ -159,6 +161,7 @@ sequenceDiagram
     S-->>D: Acuse firmado
     D->>D: Verifica la firma y guarda el acuse
     D->>D: Borra los registros acusados
+    D->>D: Contrasta el desfase con NTP, si responde
     D->>D: Ajusta el reloj y anota la incidencia
 ```
 
@@ -190,12 +193,13 @@ El servidor aplica las comprobaciones en este orden y se detiene en la primera q
 | Reto caducado, ya usado o de otro dispositivo | No | No | No | No, pide otro |
 | Lote ya recibido | Sin cambios | El mismo | Sí | No |
 | Último acuse con firma rota, o ausente si el cierre declara uno | No | No | No | Sí |
-| Los registros no coinciden con el cierre | No | No | No | Sí, con la posición del fallo |
+| Los registros no coinciden con el cierre | No | No | No | Sí, con la secuencia del primer registro afectado |
 | Campo no válido en un registro o en la hora del cierre | No | Cuarentena | Sí | Sí |
 | Acuse válido con secuencia mayor que la de Odoo | No | Cuarentena | Sí | Sí, posible copia antigua |
 | Hueco de secuencia | No | Cuarentena | Sí | Sí |
 | Cadena distinta de la almacenada | No | Cuarentena | Sí | Sí |
 | Lote que solapa con lo ya recibido y coincide | Solo los nuevos | Aceptado | Sí | No |
+| Parada del reloj, cambio de hora u hora anterior a la del registro previo | Sí | Aceptado | Sí | Sí, para revisión |
 | Todo correcto | Sí | Aceptado | Sí | No |
 
 **Firma antes que reto.** Así un tercero no puede gastar retos con lotes falsos. Las incidencias de firma no válida llevan un contador y no guardan el cuerpo del mensaje. Las de dispositivos no registrados se agrupan juntas.
@@ -218,6 +222,10 @@ El servidor aplica las comprobaciones en este orden y se detiene en la primera q
 
 **Registro legal.** Los registros aceptados se guardan en un modelo propio que solo admite inserciones, con dispositivo y secuencia únicos. `hr.attendance` se genera a partir de él. Si alguien corrige una asistencia, el registro original permanece.
 
+**Salida olvidada.** Si falta la salida de un día, la asistencia queda abierta y Odoo rechaza la entrada siguiente, con su incidencia. Cuando llega la salida de esa segunda jornada, no se usa para cerrar la primera: se une a la entrada rechazada y forma una asistencia completa. La antigua sigue abierta hasta que una persona la corrige.
+
+**Borrado a los cuatro años.** Una tarea diaria propone el borrado de los lotes recibidos hace más de cuatro años, salvo los que siguen en cuarentena. Lo aprueba un usuario con un permiso propio y un motivo escrito. Se borran el mensaje, los registros, las incidencias del lote y las asistencias que solo dependen de ellos, y quedan la fecha, el responsable, el motivo y las cantidades. Las posiciones de la cadena se guardan en el dispositivo dado de alta, así que la sincronización continúa.
+
 ## 6. Casos de corte
 
 | Punto del corte | Estado que queda | Recuperación |
@@ -233,9 +241,25 @@ El servidor aplica las comprobaciones en este orden y se detiene en la primera q
 | 9. A mitad del borrado | Quedan algunos registros ya acusados | Igual que el 8 |
 | 10. Durante el ajuste del reloj | Hora antigua o nueva, sin anotar | Al arrancar se compara con el último acuse y se anota |
 
-## 7. Reloj
+## 7. Búsqueda de la red y reloj
 
-El dispositivo envía su hora dentro del cierre. Odoo calcula la diferencia con la suya y la guarda antes de que el dispositivo corrija nada (RF-09). La corrección tiene un límite de 120 s, para que un servidor manipulado no pueda desplazar la hora a voluntad. La suma de los ajustes de los últimos 30 días tampoco puede superar 120 s, porque muchos ajustes pequeños tendrían el mismo efecto. Al superar cualquiera de los dos límites, el dispositivo no toca el reloj, muestra error y exige ajuste por el puerto serie. Cada corrección queda anotada en la cadena como incidencia técnica.
+**Búsqueda.** Mientras hay registros pendientes, el dispositivo busca la red de la empresa cada 5 minutos, valor que se configura al compilar. Si la red aparece y la entrega falla, la repite una sola vez a los 30 s. Con el divisor de 5 V montado, también busca al enchufar el cargador.
+
+La búsqueda es **pasiva**: escucha las balizas de los puntos de acceso y no emite nada. Solo transmite cuando ha oído la red de la empresa, y entonces se dirige a ese punto de acceso. Un sondeo activo difundiría la MAC del dispositivo y, si va dirigido, también el nombre de la red, allí donde esté la cuadrilla. A cambio, la red debe anunciar su nombre: con el nombre oculto, el dispositivo no la encuentra. Conviene que ese nombre no identifique a la empresa.
+
+**Hora.** El dispositivo envía su hora dentro del cierre. Odoo calcula la diferencia con la suya y la guarda antes de que el dispositivo corrija nada (RF-09). La corrección tiene un límite de 120 s, para que un servidor manipulado no pueda desplazar la hora a voluntad. La suma de los ajustes de los últimos 30 días tampoco puede superar 120 s, porque muchos ajustes pequeños tendrían el mismo efecto. Al superar cualquiera de los dos límites, el dispositivo no toca el reloj, muestra error y exige ajuste por el puerto serie. Cada corrección queda anotada en la cadena como incidencia técnica.
+
+**Contraste con NTP.** Después de guardar el acuse, y sin cortar la red, el dispositivo pide la hora a `ntp.roa.es`, del Real Instituto y Observatorio de la Armada. Se consulta después de enviar para que Odoo mida primero el desfase real (RF-09).
+
+| Respuesta de NTP | Corrección |
+|---|---|
+| Coincide con la hora firmada por Odoo en 5 s | Con la hora de NTP |
+| No llega en 3 s, o no se resuelve el nombre | Con el desfase del acuse |
+| No coincide | Ninguna. El reloj no se toca y la pantalla muestra error |
+
+NTP viaja sin autenticar, de modo que quien controle la red puede falsificar la respuesta. Por eso nunca decide solo: puede impedir una corrección, pero no mover el reloj más de 5 s respecto a la hora firmada. Los límites de 120 s se aplican en todos los casos. Necesita DNS y salida a Internet por el puerto UDP 123, y se desactiva dejando vacío `SINCRONIZA_NTP_SERVIDOR`.
+
+**Aviso en Odoo.** La hora también se puede cambiar por el puerto serie, sin límite. Cada cambio queda en la cadena, y Odoo abre una incidencia al recibirlo, igual que con una parada del reloj o con un registro anterior en hora al que lo precede. Los ajustes automáticos usan el mismo código, así que la incidencia añade el desfase que Odoo midió en el lote anterior para distinguirlos.
 
 El dispositivo solo ajusta el reloj con un acuse que contenga el reto de la sesión en curso. Un acuse reenviado lleva la hora de un envío anterior: sirve para borrar los registros, pero no para ajustar la hora.
 
@@ -251,4 +275,4 @@ La lógica se ha comprobado con el modelo de [`banco-pruebas/modelo`](../banco-p
 
 El banco comprueba además la validación de campos, el orden entre firma y reto, los límites del reto, la resolución de cuarentenas y los vectores. Un registro custodiado en un lote no cuenta como perdido.
 
-**Límites.** Comprueba las reglas, no el sistema construido. No cubre el análisis de los mensajes completos, el fallo físico de la flash, TLS, ML-DSA, el ajuste del reloj, la revocación ni los puntos de corte 2 y 10.
+**Límites.** Comprueba las reglas, no el sistema construido. No cubre el análisis de los mensajes completos, el contraste con NTP, el fallo físico de la flash, TLS, ML-DSA, el ajuste del reloj, la revocación ni los puntos de corte 2 y 10.
