@@ -9,7 +9,7 @@ from datetime import timedelta
 from odoo import fields, models
 from odoo.exceptions import UserError
 
-from ..protocolo import ENTRADA
+from ..protocolo import ENTRADA, FICHAJE
 
 REPETICION = timedelta(minutes=5)
 
@@ -52,6 +52,14 @@ class Asistencia(models.Model):
                 'employee_id': empleado.id, 'check_in': registro.hora,
                 'in_mode': 'dispositivo', 'registro_entrada_id': registro.id,
             })
+            return
+        entrada = self._entrada_rechazada(registro, empleado, ultima)
+        if entrada:
+            self.create({
+                'employee_id': empleado.id, 'check_in': entrada.hora, 'check_out': registro.hora,
+                'in_mode': 'dispositivo', 'registro_entrada_id': entrada.id,
+                'out_mode': 'dispositivo', 'registro_salida_id': registro.id,
+            })
         elif ultima and not ultima.check_out:
             ultima.write({
                 'check_out': registro.hora,
@@ -59,6 +67,27 @@ class Asistencia(models.Model):
             })
         elif not (ultima and timedelta(0) <= registro.hora - ultima.check_out <= REPETICION):
             raise UserError(self.env._('Salida sin una entrada abierta.'))
+
+    def _entrada_rechazada(self, registro, empleado, ultima):
+        """Busca la entrada posterior a la última asistencia que Odoo rechazó por otra abierta.
+
+        Sin ella, una salida olvidada haría que la de otro día cerrase la jornada antigua.
+        Si el gesto se repitió, devuelve el primero.
+        """
+        tarjetas = self.env['registro.jornada.tarjeta'].search([('employee_id', '=', empleado.id)])
+        desde = max(ultima.check_in, ultima.check_out or ultima.check_in) if ultima else False
+        entradas = self.env['registro.jornada.registro'].search([
+            ('clase', '=', FICHAJE), ('tipo', '=', ENTRADA), ('tarjeta', 'in', tarjetas.mapped('seudonimo')),
+            ('hora', '<=', registro.hora), *([('hora', '>', desde + REPETICION)] if desde else []),
+        ], order='hora desc, id desc').filtered(
+            lambda r: tarjetas._empleado(r.tarjeta, r.hora) == empleado
+            and not self.search_count([('registro_entrada_id', '=', r.id)], limit=1))
+        elegida = entradas[:1]
+        for entrada in entradas[1:]:
+            if elegida.hora - entrada.hora > REPETICION:
+                break
+            elegida = entrada
+        return elegida
 
     def _abre_incidencia(self, registro, motivo, detalle=False):
         self.env['registro.jornada.incidencia'].create({

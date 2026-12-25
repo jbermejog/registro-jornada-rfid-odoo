@@ -41,6 +41,39 @@ class TestAsistencia(Caso):
         self.assertEqual(self.motivos(), ['asistencia'])
         self.assertEqual(self.Registro.search_count([('dispositivo_id', '=', self.dispositivo.id)]), 2)
 
+    def dias(self, *fichajes):
+        """Ficha los pares de horas transcurridas y tipo, y sincroniza."""
+        for horas, tipo in fichajes:
+            self.simulado.ficha(self.ahora - round(horas * 3600), tipo=tipo)
+        self.assertEqual(self.envia()[0], 200)
+
+    def duraciones(self):
+        """Devuelve las horas de cada asistencia, o None si sigue abierta."""
+        return [a.check_out and (a.check_out - a.check_in).total_seconds() / 3600 or None
+                for a in self.asistencias()]
+
+    def test_rf05_salida_olvidada(self):
+        self.dias((57, 1), (33, 1), (32.98, 1), (24, 2))
+        self.assertEqual(self.duraciones(), [None, 9])
+        self.assertEqual(self.motivos(), ['asistencia', 'asistencia'])
+        self.dias((9, 1), (1, 2), (0.98, 2))
+        self.assertEqual(self.duraciones(), [None, 9, 8])
+        self.assertEqual(self.motivos(), ['asistencia'] * 3)
+
+    def test_rf05_salida_olvidada_y_corregida(self):
+        self.dias((57, 1), (33, 1))
+        self.asistencias().check_out = self.asistencias().check_in.replace(minute=59, second=59)
+        self.dias((24, 2))
+        self.assertEqual(self.duraciones()[1], 9)
+
+    def test_rf05_entrada_corregida_no_se_duplica(self):
+        self.dias((9, 1))
+        asistencia = self.asistencias()
+        asistencia.check_in = asistencia.check_in.fromtimestamp(self.ahora - 10 * 3600)
+        self.dias((1, 2))
+        self.assertEqual(self.duraciones(), [9])
+        self.assertFalse(self.motivos())
+
     def test_rf08_solo_salida(self):
         self.simulado.ficha(self.ahora - 60, tipo=2)
         self.assertEqual(self.envia()[0], 200)
