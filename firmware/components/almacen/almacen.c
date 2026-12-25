@@ -19,7 +19,6 @@
 #define HUECO 112
 #define HUECOS ((SECTOR - CABECERA) / HUECO)
 #define SECTORES_MAXIMO 256
-#define SIN_SECTOR -1
 
 typedef struct __attribute__((packed)) {
     uint8_t marca[4];
@@ -101,9 +100,6 @@ static esp_err_t borra_sector(int indice)
     esp_err_t resultado = esp_partition_erase_range(fichajes, indice * SECTOR, SECTOR);
     if (resultado == ESP_OK) {
         sectores[indice] = (sector_t){0};
-        if (indice == sector_actual) {
-            sector_actual = indice - 1;
-        }
     }
     return resultado;
 }
@@ -111,7 +107,7 @@ static esp_err_t borra_sector(int indice)
 static esp_err_t borra_acusados(void)
 {
     for (int i = 0; i < numero_sectores; i++) {
-        if (sectores[i].orden != 0 && sectores[i].maxima <= base.secuencia) {
+        if (sectores[i].usados > 0 && sectores[i].maxima <= base.secuencia) {
             esp_err_t resultado = borra_sector(i);
             if (resultado != ESP_OK) {
                 return resultado;
@@ -242,12 +238,13 @@ static esp_err_t recupera_cadena(void)
     return ESP_OK;
 }
 
+/** Con la flash vacía, el número de acuses decide el siguiente sector, para repartir el desgaste. */
 static esp_err_t recupera(const uint8_t publica[CLAVE_PUBLICA_BYTES])
 {
     memset(sectores, 0, sizeof sectores);
-    sector_actual = SIN_SECTOR;
     orden_actual = 0;
     esp_err_t resultado = carga_acuse(publica);
+    sector_actual = (copia.orden + numero_sectores - 1) % numero_sectores;
     for (int i = 0; resultado == ESP_OK && i < numero_sectores; i++) {
         resultado = recorre_sector(i);
     }
@@ -279,8 +276,7 @@ esp_err_t almacen_inicia(const uint8_t dispositivo[IDENTIFICADOR_BYTES],
 
 static esp_err_t prepara_hueco(void)
 {
-    if (sector_actual != SIN_SECTOR && sectores[sector_actual].orden != 0
-        && sectores[sector_actual].usados < HUECOS) {
+    if (sectores[sector_actual].orden != 0 && sectores[sector_actual].usados < HUECOS) {
         return ESP_OK;
     }
     int siguiente = (sector_actual + 1) % numero_sectores;

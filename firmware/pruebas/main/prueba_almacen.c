@@ -179,6 +179,44 @@ static void test_rf02_llena_y_da_la_vuelta(void)
     TEST_ASSERT_EQUAL(0, almacen_pendientes());
 }
 
+/** Devuelve el único sector con datos. */
+static int sector_en_uso(void)
+{
+    const esp_partition_t *fichajes = particion(0x40);
+    int encontrado = -1;
+    for (int i = 0; i < fichajes->size / SECTOR; i++) {
+        uint8_t marca[4];
+        TEST_ASSERT_EQUAL(ESP_OK, esp_partition_read(fichajes, i * SECTOR, marca, sizeof marca));
+        if (memcmp(marca, "FICH", sizeof marca) == 0) {
+            TEST_ASSERT_EQUAL(-1, encontrado);
+            encontrado = i;
+        }
+    }
+    return encontrado;
+}
+
+static void test_rnf04_reparte_el_desgaste(void)
+{
+    int sectores = particion(0x40)->size / SECTOR;
+    for (int reinicia = 0; reinicia < 2; reinicia++) {
+        int usos[16] = {0};
+        TEST_ASSERT_EQUAL(16, sectores);
+        vacia();
+        for (int i = 1; i <= 2 * sectores; i++) {
+            anade(1);
+            usos[sector_en_uso()]++;
+            acusa(i);
+            TEST_ASSERT_EQUAL(-1, sector_en_uso());
+            if (reinicia) {
+                TEST_ASSERT_EQUAL(ESP_OK, arranca());
+            }
+        }
+        for (int i = 0; i < sectores; i++) {
+            TEST_ASSERT_EQUAL(2, usos[i]);
+        }
+    }
+}
+
 void pruebas_almacen(void)
 {
     RUN_TEST(test_rf02_conserva_tras_apagar);
@@ -188,4 +226,5 @@ void pruebas_almacen(void)
     RUN_TEST(test_rf05_borra_solo_lo_acusado);
     RUN_TEST(test_rf05_acuse_a_medio_escribir);
     RUN_TEST(test_rf02_llena_y_da_la_vuelta);
+    RUN_TEST(test_rnf04_reparte_el_desgaste);
 }
