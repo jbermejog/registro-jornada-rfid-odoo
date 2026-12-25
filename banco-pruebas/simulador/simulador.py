@@ -71,8 +71,8 @@ class ServidorRemoto:
         finally:
             conexion.close()
 
-    def create_session(self, device_id):
-        """Pide un reto."""
+    def create_session(self, device_id, server_time=None):
+        """Pide un reto. La hora la pone Odoo."""
         codigo, datos = self._pide("/sesion", b"SESI" + bytes([VERSION]) + device_id)
         if codigo != 200:
             raise ProtocolError(f"Sesión rechazada con {codigo}")

@@ -8,7 +8,7 @@ import os
 
 from odoo import fields, models
 
-from ..campos import a_fecha
+from ..campos import a_fecha, a_segundos
 
 VALIDEZ = 300
 MAX_VIVOS = 100
@@ -42,10 +42,11 @@ class Reto(models.Model):
         return valor
 
     def _consume(self, dispositivo, valor, ahora):
-        """Gasta el reto e indica si era del dispositivo y estaba vivo."""
+        """Gasta el reto y devuelve su hora de emisión, o None si no era del dispositivo o caducó."""
         reto = self.search([
             ('valor', '=', valor.hex()), ('dispositivo_id', '=', dispositivo.id),
             ('caducidad', '>', a_fecha(ahora)),
         ])
+        emision = reto and a_segundos(reto.caducidad) - VALIDEZ
         reto.unlink()
-        return bool(reto)
+        return emision or None

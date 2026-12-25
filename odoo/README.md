@@ -23,7 +23,9 @@ La segunda orden de Odoo desactiva la regla de tiempo que parte las jornadas de 
 
 Instala el módulo con la misma orden que `hr_attendance`, cambiando `-i hr_attendance` por `-i registro_jornada_rfid`.
 
-Los tres grupos «Fichaje RFID» (consultar, gestionar dispositivos y tarjetas, y resolver cuarentenas) se asignan a mano en cada usuario. El administrador no los tiene por defecto.
+Los cuatro grupos «Fichaje RFID» (consultar, gestionar dispositivos y tarjetas, resolver cuarentenas y aprobar borrados) se asignan a mano en cada usuario. El administrador no los tiene por defecto.
+
+Si la base de datos es anterior a la versión 20.0.1.1.0 del módulo, bórrala y créala de nuevo: los lotes guardados no llevan el hash de cada registro. Hay que grabar a la vez el firmware nuevo.
 
 Si `secretos/` es anterior a la clave de seudonimización, créala sin tocar el resto:
 

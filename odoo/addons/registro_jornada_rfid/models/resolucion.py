@@ -11,18 +11,22 @@ from .lote import GRUPO_RESOLUCION
 
 
 class Resolucion(models.TransientModel):
-    """Asistente que pide el motivo escrito de una resolución."""
+    """Asistente que pide el motivo escrito de una resolución o de un borrado."""
 
     _name = 'registro.jornada.resolucion'
     _description = 'Resolver con motivo'
 
     lote_id = fields.Many2one('registro.jornada.lote', readonly=True)
     incidencia_id = fields.Many2one('registro.jornada.incidencia', readonly=True)
+    borrado_id = fields.Many2one('registro.jornada.borrado', readonly=True)
     motivo = fields.Text(required=True)
 
     def action_resuelve(self):
-        """Resuelve el lote en cuarentena o la incidencia suelta."""
+        """Resuelve el lote en cuarentena o la incidencia suelta, o aprueba el borrado."""
         self.ensure_one()
+        if self.borrado_id:
+            self.borrado_id._aprueba(self.motivo)
+            return
         lote = self.lote_id or self.incidencia_id.lote_id
         if lote.pendiente:
             lote._resuelve(self.motivo)

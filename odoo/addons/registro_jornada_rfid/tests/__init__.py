@@ -4,4 +4,4 @@
 # Copyright (C) 2026 José Javier Bermejo González
 # SPDX-License-Identifier: LGPL-3.0-or-later
 
-from . import test_api, test_asistencia, test_permisos, test_protocolo, test_recepcion
+from . import test_api, test_asistencia, test_borrado, test_permisos, test_protocolo, test_recepcion

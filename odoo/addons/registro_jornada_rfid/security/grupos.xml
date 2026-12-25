@@ -19,4 +19,8 @@ SPDX-License-Identifier: LGPL-3.0-or-later
         <field name="name">Fichaje RFID: resolver cuarentenas</field>
         <field name="implied_ids" eval="[(4, ref('grupo_consulta'))]"/>
     </record>
+    <record id="grupo_borrado" model="res.groups">
+        <field name="name">Fichaje RFID: aprobar borrados</field>
+        <field name="implied_ids" eval="[(4, ref('grupo_consulta'))]"/>
+    </record>
 </odoo>

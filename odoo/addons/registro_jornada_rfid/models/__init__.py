@@ -4,4 +4,4 @@
 # Copyright (C) 2026 José Javier Bermejo González
 # SPDX-License-Identifier: LGPL-3.0-or-later
 
-from . import dispositivo, tarjeta, reto, lote, registro, incidencia, asistencia, resolucion
+from . import borrado, dispositivo, tarjeta, reto, lote, registro, incidencia, asistencia, resolucion

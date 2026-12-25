@@ -34,20 +34,22 @@ class TestProtocolo(BaseCase):
             datos, cierre, firmas = protocolo.lee_cierre(lector)
             self.assertEqual(datos.hex(), lote['cierre'])
             self.assertTrue(protocolo.verifica(self.dispositivo, firmas, datos))
-            registros, previo = protocolo.lee_registros(lector, cierre)
+            registros, previo = protocolo.lee_registros(lector)
             self.assertTrue(protocolo.acuse_previo_valido(cierre, previo, self.servidor))
             cadena += protocolo.recorre_cadena(cierre, registros)
             acuse = protocolo.Acuse(*protocolo.ACUSE.unpack(bytes.fromhex(lote['acuse'])))
-            self.assertEqual(protocolo.crea_acuse(cierre, acuse.estado, acuse.hora).hex(), lote['acuse'])
+            emision = cierre.hora + acuse.desfase
+            self.assertEqual(
+                protocolo.crea_acuse(cierre, acuse.estado, acuse.hora, emision).hex(), lote['acuse'])
         self.assertEqual([h.hex() for h in cadena], self.vectores['cadena'])
 
     def test_rf03_longitud_exacta(self):
         peticion = bytes.fromhex(self.vectores['lotes'][1]['peticion'])
         for cuerpo in (peticion + b'\x00', peticion[:-1]):
             lector = protocolo.Lector(cuerpo)
-            _datos, cierre, _firmas = protocolo.lee_cierre(lector)
+            protocolo.lee_cierre(lector)
             with self.assertRaises(protocolo.MensajeNoValido):
-                protocolo.lee_registros(lector, cierre)
+                protocolo.lee_registros(lector)
 
     def test_rf03_clave_fuera_de_la_curva(self):
         with self.assertRaises(protocolo.MensajeNoValido):

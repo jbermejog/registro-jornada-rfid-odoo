@@ -27,7 +27,7 @@ ENTORNO = {
     **os.environ, "COMPOSE_PROJECT_NAME": "registro-jornada-ensayo", "ODOO_DB": BASE,
     "ESCUCHA_IP": "127.0.0.1", "ESCUCHA_PUERTO": str(PUERTO),
 }
-NOMBRES = ("jornada", "cortes", "alterado", "sin_alta")
+NOMBRES = ("jornada", "cortes", "alterado", "truncado", "sin_alta")
 ALTA = """
 import json
 env.ref('hr_work_entry.hr_time_rule_employee_schedule').active = False
@@ -47,7 +47,7 @@ print('RECUENTO' + json.dumps({d.name: {
     'asistencias': [bool(a.check_out) for a in env['hr.attendance'].search(
         [('employee_id.name', '=', d.name)])],
     'incidencias': env['registro.jornada.incidencia'].search(
-        [('dispositivo_id', '=', d.id)]).mapped('motivo'),
+        [('dispositivo_id', '=', d.id)]).mapped(lambda i: [i.motivo, i.secuencia]),
 } for d in env['registro.jornada.dispositivo'].search([])}))
 """
 
@@ -142,7 +142,28 @@ class TestSimulador(unittest.TestCase):
         self.assertEqual(dispositivo.synchronize(servidor, self.ahora), "ok")
         self.assertEqual(
             self.recuento("alterado"),
-            {"registros": registros, "asistencias": [True], "incidencias": ["cadena"]})
+            {"registros": registros, "asistencias": [True], "incidencias": [["cadena", 1]]})
+
+    def test_rf04_lote_truncado(self):
+        dispositivo, servidor, registros = self.prepara("truncado")
+        self.assertEqual(dispositivo.synchronize(
+            servidor, self.ahora, mutation=lambda c, f, r: (c, f, r[:1])), "http_422")
+        self.assertEqual(dispositivo.synchronize(servidor, self.ahora), "ok")
+        self.assertEqual(
+            self.recuento("truncado"),
+            {"registros": registros, "asistencias": [True], "incidencias": [["incompleta", 2]]})
+
+    def test_rnf11_limite_de_peticiones(self):
+        for ruta in ("/sesion", "/sesion/"):
+            time.sleep(60)
+            servidor, codigos = remoto(), []
+            for _ in range(15):
+                conexion = servidor._conecta()
+                conexion.request("POST", ruta, b"SESI\x01" + bytes(16))
+                codigos.append(conexion.getresponse().status)
+                conexion.close()
+            self.assertGreaterEqual(codigos.count(429), 4, ruta)
+            self.assertEqual(set(codigos), {403, 429}, ruta)
 
     def test_rnf10_dispositivo_sin_alta(self):
         dispositivo, servidor, _registros = self.prepara("sin_alta")

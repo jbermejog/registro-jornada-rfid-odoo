@@ -21,3 +21,8 @@ class EnteroLargo(fields.Integer):
 def a_fecha(hora):
     """Convierte segundos UTC en la fecha sin zona que guarda Odoo."""
     return datetime.fromtimestamp(hora, UTC).replace(tzinfo=None)
+
+
+def a_segundos(fecha):
+    """Convierte la fecha sin zona de Odoo en segundos UTC."""
+    return int(fecha.replace(tzinfo=UTC).timestamp())

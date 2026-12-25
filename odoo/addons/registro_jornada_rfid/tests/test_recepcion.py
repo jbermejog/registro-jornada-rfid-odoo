@@ -39,14 +39,29 @@ class TestRecepcion(Caso):
         self.assertEqual(self.motivos(), ['firma', 'cadena', 'secuencia'])
         self.assertEqual(self.envia()[0], 200)
 
+    def test_rf03_senala_la_posicion(self):
+        for _ in range(5):
+            self.simulado.ficha(self.ahora - 60)
+        elementos = self.simulado.encadena()
+        for byte in (30, 40, 66, 70):
+            with self.subTest(byte=byte):
+                alterados = [*elementos[:3], altera(elementos[3], byte), elementos[4]]
+                self.assertEqual(self.envia(registros=alterados), (422, b''))
+                incidencia = self.Incidencia.search([('dispositivo_id', '=', self.dispositivo.id)], limit=1)
+                self.assertEqual((incidencia.motivo, incidencia.secuencia), ('cadena', 4))
+        self.assertEqual(self.envia()[0], 200)
+
     def test_rf04_registros_quitados(self):
         for _ in range(8):
             self.simulado.ficha(self.ahora - 60)
-        registros = self.simulado.pendientes
+        registros = self.simulado.encadena()
         self.assertEqual(self.envia(registros=registros[:-3]), (422, b''))
         self.assertEqual(self.envia(registros=registros[:2] + registros[3:]), (422, b''))
         self.assertEqual(self.envia(registros=[registros[1], registros[0], *registros[2:]]), (422, b''))
-        self.assertEqual(self.motivos(), ['mensaje', 'mensaje', 'secuencia'])
+        self.assertEqual(self.envia(registros=[*registros, registros[-1]]), (422, b''))
+        self.assertEqual(self.motivos(), ['incompleta', 'secuencia', 'secuencia', 'secuencia'])
+        incidencias = self.Incidencia.search([('dispositivo_id', '=', self.dispositivo.id)], order='id')
+        self.assertEqual(incidencias.mapped('secuencia'), [6, 3, 1, 9])
         lotes = self.Lote.search([('dispositivo_id', '=', self.dispositivo.id)])
         self.assertEqual(set(lotes.mapped('resultado')), {'rechazado'})
         self.assertFalse(any(lote.acuse for lote in lotes))
@@ -96,9 +111,9 @@ class TestRecepcion(Caso):
             self.simulado.ficha(self.ahora - 60)
         ultimo = self.simulado.pendientes[-1]
         previo = b'\x07' * 32
+        final = protocolo.sha256(b'REG1', previo, ultimo)
         codigo, cuerpo = self.envia(
-            registros=[ultimo], primera=3, numero=1, hash_previo=previo,
-            hash_final=protocolo.sha256(b'REG1', previo, ultimo))
+            registros=[ultimo + final], primera=3, numero=1, hash_previo=previo, hash_final=final)
         self.assertEqual((codigo, self.estado(cuerpo)), (200, protocolo.CUARENTENA))
         self.assertEqual(self.motivos(), ['hueco'])
         self.assertFalse(self.asistencias())
@@ -116,7 +131,7 @@ class TestRecepcion(Caso):
         original = self.simulado.ficha(self.ahora - 900)
         self.envia(guarda=False)
         self.simulado.secuencia, self.simulado.pendientes = 0, []
-        self.simulado.hash = protocolo.hash_inicial(self.simulado.identificador, self.simulado.publica)
+        self.simulado.hash = self.simulado.anterior
         self.simulado.ficha(self.ahora - 800, tipo=2)
         self.simulado.ficha(self.ahora - 60, tipo=2)
         self.assertEqual(self.estado(self.envia()[1]), protocolo.CUARENTENA)
@@ -167,6 +182,35 @@ class TestRecepcion(Caso):
         self.simulado.ficha(self.ahora - 50, tipo=2)
         self.assertEqual(self.estado(self.envia(hora=-2**63)[1]), protocolo.CUARENTENA)
         self.assertEqual(self.Lote.search([('pendiente', '=', True)], limit=1).desfase, 0)
+
+    def test_rf09_la_demora_no_cuenta(self):
+        self.simulado.ficha(self.ahora - 60)
+        self.envia(hora=self.ahora - 90, demora=40)
+        self.assertEqual(self.Lote.search([('dispositivo_id', '=', self.dispositivo.id)]).desfase, 90)
+
+    def test_rf09_reloj_adelantado(self):
+        for adelanto in (130, 3600):
+            self.simulado, self.dispositivo = self.alta()
+            self.simulado.ficha(self.ahora - 60)
+            self.assertEqual(self.estado(self.envia(hora=self.ahora + adelanto)[1]), protocolo.CUARENTENA)
+            lote = self.Lote.search([('dispositivo_id', '=', self.dispositivo.id)])
+            self.assertEqual((lote.desfase, self.motivos()), (-adelanto, ['campo']))
+
+    def test_rf09_cambios_de_hora(self):
+        self.simulado.ficha(self.ahora - 600)
+        self.envia(hora=self.ahora - 45)
+        self.simulado.ficha(self.ahora - 500, tipo=1, clase=2)
+        self.simulado.ficha(self.ahora - 550, tipo=2, clase=2)
+        self.simulado.ficha(self.ahora - 540, tipo=3, clase=2)
+        self.simulado.ficha(self.ahora - 545, tipo=2)
+        self.assertEqual(self.estado(self.envia()[1]), protocolo.ACEPTADO)
+        self.assertEqual(self.motivos(), ['reloj_parado', 'reloj_ajustado', 'reloj_retrocede'])
+        incidencias = self.Incidencia.search([('dispositivo_id', '=', self.dispositivo.id)], order='id')
+        self.assertEqual(incidencias.mapped('secuencia'), [2, 3, 5])
+        self.assertIn('45', incidencias[1].detalle)
+        self.simulado.ficha(self.ahora - 700)
+        self.envia()
+        self.assertEqual(self.motivos()[3], 'reloj_retrocede')
 
     def test_rf07_acuse_previo(self):
         self.simulado.ficha(self.ahora - 60)

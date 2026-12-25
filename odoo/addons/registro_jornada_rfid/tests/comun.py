@@ -32,7 +32,7 @@ class DispositivoSimulado:
         self.publica = protocolo.bytes_clave_publica(self.privada.public_key())
         self.tarjeta = protocolo.seudonimo(CLAVE_SEUDONIMO, UID)
         self.secuencia, self.hash = 0, protocolo.hash_inicial(self.identificador, self.publica)
-        self.pendientes = []
+        self.anterior, self.pendientes = self.hash, []
         self.acuse = None
 
     def ficha(self, hora, tipo=1, clase=1, tarjeta=None, version=1):
@@ -48,7 +48,7 @@ class DispositivoSimulado:
 
     def lote(self, reto, hora, registros=None, **cambios):
         """Forma la petición de /lote con todo lo pendiente."""
-        registros = self.pendientes if registros is None else registros
+        registros = self.encadena() if registros is None else registros
         previo = self.acuse and protocolo.Acuse(*protocolo.ACUSE.unpack(self.acuse[:123]))
         base = previo.ultima if previo else 0
         cierre = protocolo.Cierre(
@@ -60,10 +60,19 @@ class DispositivoSimulado:
         return (datos + protocolo.firma(self.privada, datos) + b''.join(registros)
                 + (b'\x01' + self.acuse[:-1] if previo else b'\x00'))
 
+    def encadena(self):
+        """Añade a cada registro pendiente su hash."""
+        valor = self.anterior
+        elementos = []
+        for datos in self.pendientes:
+            valor = protocolo.sha256(b'REG1', valor, datos)
+            elementos.append(datos + valor)
+        return elementos
+
     def guarda(self, acuse):
         """Guarda el acuse y borra lo que cubre."""
         self.acuse = acuse
-        self.pendientes = []
+        self.anterior, self.pendientes = self.hash, []
 
 
 class Caso(TransactionCase):
@@ -105,9 +114,11 @@ class Caso(TransactionCase):
         return self.env['registro.jornada.reto']._emite(dispositivo or self.dispositivo, self.ahora)
 
     def envia(self, guarda=True, **cambios):
-        """Sincroniza lo pendiente."""
+        """Sincroniza lo pendiente. La demora es lo que tarda en llegar el lote."""
+        demora = cambios.pop('demora', 0)
         codigo, cuerpo = self.Lote._recibe(
-            self.simulado.lote(self.reto(), cambios.pop('hora', self.ahora), **cambios), self.ahora)
+            self.simulado.lote(self.reto(), cambios.pop('hora', self.ahora), **cambios),
+            self.ahora + demora)
         if codigo == 200 and guarda:
             self.simulado.guarda(cuerpo)
         return codigo, cuerpo

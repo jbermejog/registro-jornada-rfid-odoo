@@ -52,6 +52,7 @@ RECORD_CLASS_CHECKIN = 1
 RECORD_CLASS_INCIDENT = 2
 VALID_KINDS = {RECORD_CLASS_CHECKIN: (1, 2), RECORD_CLASS_INCIDENT: (1, 2, 3)}
 MIN_TIMESTAMP = 1_767_225_600
+MAX_TIMESTAMP = 4_102_444_800
 MAX_CLOCK_AHEAD_SECONDS = 120
 DEFAULT_NONCE_TTL_SECONDS = 300.0
 MAX_LIVE_NONCES = 100
@@ -67,6 +68,7 @@ MAX_BATCH_RECORDS = 10_000  # límite defensivo; ajustar a la capacidad real.
 RECORD = struct.Struct(">BB16sQq32sB")
 BATCH = struct.Struct(">4sBB16sQQI32s32sqIQ32s32s")
 ACK = struct.Struct(">4sBB16sQQI32sBqq32s")
+ITEM_SIZE = RECORD.size + HASH_SIZE  # cada registro viaja con su hash
 
 
 class ProtocolError(ValueError):
@@ -238,8 +240,10 @@ class Server:
         self.chain: dict[tuple[bytes, int], bytes] = {}
         self.forked: set[bytes] = set()
         self.incidents: list[str] = []
+        self.affected: list[int] = []
         self.signature_failures: Counter = Counter()
         self._nonces: dict[bytes, tuple[bytes, float]] = {}
+        self._issued: dict[bytes, int] = {}
         self._lock = threading.RLock()
 
     def register_device(self, device_id: bytes, public_key: bytes) -> None:
@@ -258,8 +262,8 @@ class Server:
             self.accepted[device_id] = genesis
             self.custodied[device_id] = genesis
 
-    def create_session(self, device_id: bytes) -> bytes:
-        """Emite un reto de un solo uso ligado al dispositivo.
+    def create_session(self, device_id: bytes, server_time: Optional[int] = None) -> bytes:
+        """Emite un reto de un solo uso ligado al dispositivo y anota su hora.
 
         Al llegar al máximo de retos vivos se descarta el más antiguo.
         """
@@ -272,6 +276,8 @@ class Server:
                 del self._nonces[live[0]]
             nonce = os.urandom(NONCE_SIZE)
             self._nonces[nonce] = (device_id, time.monotonic())
+            if server_time is not None:
+                self._issued[nonce] = server_time
         return nonce
 
     def _purge_expired_nonces(self) -> None:
@@ -372,6 +378,9 @@ class Server:
     ) -> tuple[str, Optional[Acknowledgement]]:
         """Valida y procesa un lote de forma idempotente.
 
+        Cada elemento de ``records`` son los 67 bytes de un registro y los 32 de
+        su hash, que no está firmado y solo señala el primero que no coincide.
+
         La firma se comprueba antes que el reto, para que un tercero no pueda
         gastar retos con lotes falsos. Un lote en cuarentena se custodia antes
         de firmar su acuse, porque ese acuse autoriza a borrar los registros.
@@ -402,31 +411,37 @@ class Server:
                 self.incidents.append("acuse_previo")
                 return "no_integro", None
 
-            if len(records) != batch.count:
-                self.incidents.append("truncado")
-                return "no_integro", None
-
             calculated_hash = batch.previous_hash
             hashes_by_seq = {batch.first_seq - 1: batch.previous_hash}
             fields_are_valid = valid_timestamp(batch.created_at, server_time)
-            clock_offset = server_time - batch.created_at if fields_are_valid else 0
+            issued_at = self._issued.pop(batch.nonce, server_time)
+            clock_offset = (issued_at - batch.created_at
+                            if MIN_TIMESTAMP <= batch.created_at < MAX_TIMESTAMP else 0)
 
-            for expected_seq, raw_record in enumerate(records, batch.first_seq):
-                try:
-                    fields = _unpack_exact(RECORD, raw_record, "registro")
-                except ProtocolError:
-                    self.incidents.append("registro_formato")
-                    return "no_integro", None
+            def mismatch(reason: str, sequence: int = 0) -> tuple[str, None]:
+                self.incidents.append(reason)
+                self.affected.append(sequence)
+                return "no_integro", None
+
+            raw_records = []
+            for expected_seq, item in enumerate(records, batch.first_seq):
+                if len(item) != ITEM_SIZE:
+                    return mismatch("registro_formato", expected_seq)
+                raw_record, claimed_hash = item[:RECORD.size], item[RECORD.size:]
+                fields = RECORD.unpack(raw_record)
                 if fields[2] != device_id or fields[3] != expected_seq:
-                    self.incidents.append("secuencia")
-                    return "no_integro", None
+                    return mismatch("secuencia", expected_seq)
                 fields_are_valid = fields_are_valid and valid_fields(fields, server_time)
                 calculated_hash = sha256(b"REG1", calculated_hash, raw_record)
+                if calculated_hash != claimed_hash:
+                    return mismatch("cadena", expected_seq)
                 hashes_by_seq[expected_seq] = calculated_hash
+                raw_records.append(raw_record)
 
+            if len(records) != batch.count:
+                return mismatch("incompleta", batch.first_seq + min(len(records), batch.count))
             if calculated_hash != batch.final_hash:
-                self.incidents.append("cadena")
-                return "no_integro", None
+                return mismatch("cadena")
 
             current_seq, current_hash = self.custodied[device_id]
             reasons = [] if fields_are_valid else ["campo"]
@@ -452,10 +467,10 @@ class Server:
             if reasons or self.in_quarantine(device_id):
                 status = STATUS_QUARANTINE
                 self.quarantine.append(
-                    QuarantinedBatch(batch, raw_batch, signature, tuple(records)))
+                    QuarantinedBatch(batch, raw_batch, signature, tuple(raw_records)))
             else:
                 status = STATUS_OK
-                for sequence, raw_record in enumerate(records, batch.first_seq):
+                for sequence, raw_record in enumerate(raw_records, batch.first_seq):
                     self.events.setdefault((device_id, sequence), raw_record)
                 if advances:
                     self.accepted[device_id] = (batch.last_seq, batch.final_hash)
@@ -561,12 +576,12 @@ class Device:
             if not self.records:
                 return "vacio"
 
-            nonce = server.create_session(self.device_id)
+            nonce = server.create_session(self.device_id, timestamp + 2)
             if interruption == "sesion":
                 raise SimulatedInterruption("Interrupción tras solicitar sesión")
 
             base_sequence, base_hash = self._base()
-            raw_records = [raw for raw, _ in self.records]
+            raw_records = [raw + value for raw, value in self.records]
             first_sequence = base_sequence + 1
             last_sequence = base_sequence + len(raw_records)
             final_hash = self.records[-1][1]

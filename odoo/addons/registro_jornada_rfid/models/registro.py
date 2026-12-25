@@ -10,6 +10,10 @@ from odoo.tools import BinaryBytes
 
 from .. import protocolo
 from ..campos import EnteroLargo, a_fecha
+from .borrado import APROBADO
+
+
+CAMBIOS_DE_HORA = {protocolo.PARADA: 'reloj_parado', protocolo.AJUSTE: 'reloj_ajustado'}
 
 
 class Registro(models.Model):
@@ -41,7 +45,8 @@ class Registro(models.Model):
 
     @api.ondelete(at_uninstall=False)
     def _impide_borrado(self):
-        raise UserError(self.env._('Los registros originales no se borran.'))
+        if self.env.context.get('borrado') is not APROBADO:
+            raise UserError(self.env._('Los registros originales no se borran.'))
 
     def _inserta(self, lote, registros, cadena, hora_servidor):
         """Inserta las secuencias nuevas y devuelve las que contradicen el original."""
@@ -77,4 +82,26 @@ class Registro(models.Model):
         for registro, ficha in zip(creados, fichajes, strict=True):
             if ficha:
                 self.env['hr.attendance']._registra(registro)
+        creados._avisa_del_reloj()
         return conflictos
+
+    def _avisa_del_reloj(self):
+        """Abre una incidencia si el reloj se paró, se cambió o retrocede en la cadena."""
+        if not self:
+            return
+        campos = [protocolo.Registro(*protocolo.REGISTRO.unpack(r.datos.content)) for r in self]
+        previo = self.search([
+            ('dispositivo_id', '=', self[0].dispositivo_id.id), ('secuencia', '=', campos[0].secuencia - 1)])
+        anterior = (protocolo.Registro(*protocolo.REGISTRO.unpack(previo.datos.content)).hora
+                    if previo else campos[0].hora)
+        for registro, actual in zip(self, campos, strict=True):
+            motivo = actual.clase == protocolo.INCIDENCIA and CAMBIOS_DE_HORA.get(actual.tipo)
+            if not motivo and actual.hora < anterior:
+                motivo = 'reloj_retrocede'
+            anterior = actual.hora
+            if motivo:
+                self.env['registro.jornada.incidencia'].create({
+                    'dispositivo_id': registro.dispositivo_id.id, 'lote_id': registro.lote_id.id,
+                    'motivo': motivo, 'secuencia': registro.secuencia,
+                    'detalle': motivo == 'reloj_ajustado' and registro.lote_id._desfase_anterior(),
+                })

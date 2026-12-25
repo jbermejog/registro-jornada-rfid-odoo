@@ -10,6 +10,7 @@ from odoo.tools import BinaryBytes
 
 from .. import claves, protocolo
 from ..campos import EnteroLargo, a_fecha
+from .borrado import APROBADO
 
 RESOLUCION = {'resolucion', 'responsable_id', 'fecha_resolucion'}
 GRUPO_RESOLUCION = 'registro_jornada_rfid.grupo_cuarentena'
@@ -33,7 +34,7 @@ class Lote(models.Model):
         ('aceptado', 'Aceptado'), ('cuarentena', 'Cuarentena'), ('rechazado', 'Rechazado, sin acuse'),
     ], required=True, readonly=True)
     recibido = fields.Datetime(required=True, readonly=True)
-    desfase = fields.Integer('Desfase (s)', readonly=True, aggregator=None)
+    desfase = EnteroLargo('Desfase (s)', readonly=True)
     acuse = fields.Binary(readonly=True, attachment=False)
     firmas_acuse = fields.Binary('Firmas del acuse', readonly=True, attachment=False)
     registro_ids = fields.One2many('registro.jornada.registro', 'lote_id', 'Registros aceptados')
@@ -64,7 +65,8 @@ class Lote(models.Model):
 
     @api.ondelete(at_uninstall=False)
     def _impide_borrado(self):
-        raise UserError(self.env._('Los lotes recibidos no se borran.'))
+        if self.env.context.get('borrado') is not APROBADO:
+            raise UserError(self.env._('Los lotes recibidos no se borran.'))
 
     def _recibe(self, cuerpo, ahora):
         """Aplica las reglas del servidor y devuelve el código HTTP y la respuesta."""
@@ -91,7 +93,8 @@ class Lote(models.Model):
         if dispositivo.estado == 'revocado':
             self._rechaza(valores, 'revocado')
             return 403, b''
-        if not self.env['registro.jornada.reto']._consume(dispositivo, cierre.reto, ahora):
+        emision = self.env['registro.jornada.reto']._consume(dispositivo, cierre.reto, ahora)
+        if emision is None:
             return 409, b''
 
         repetido = self.search([
@@ -103,7 +106,7 @@ class Lote(models.Model):
 
         clave = claves.clave_firma()
         try:
-            registros, previo = protocolo.lee_registros(lector, cierre)
+            registros, previo = protocolo.lee_registros(lector)
             if not protocolo.acuse_previo_valido(
                     cierre, previo, protocolo.bytes_clave_publica(clave.public_key())):
                 raise protocolo.RegistrosNoCoinciden('acuse_previo')
@@ -115,10 +118,11 @@ class Lote(models.Model):
             self._rechaza(valores, error.motivo, error.secuencia)
             return 422, b''
 
+        registros = [datos for datos, _hash in registros]
         motivos = self._motivos_cuarentena(dispositivo, cierre, registros, cadena, ahora)
         cuarentena = bool(motivos) or dispositivo.en_cuarentena
         acuse = protocolo.crea_acuse(
-            cierre, protocolo.CUARENTENA if cuarentena else protocolo.ACEPTADO, ahora)
+            cierre, protocolo.CUARENTENA if cuarentena else protocolo.ACEPTADO, ahora, emision)
         lote = self.create({
             **valores,
             'resultado': 'cuarentena' if cuarentena else 'aceptado',
@@ -176,12 +180,20 @@ class Lote(models.Model):
         cierre, _registros, cadena = lote._contenido()
         return cadena[secuencia - cierre.primera]
 
+    def _desfase_anterior(self):
+        """Describe el desfase del lote previo, que distingue un ajuste automático de uno manual."""
+        previo = self.search([
+            ('dispositivo_id', '=', self.dispositivo_id.id), ('id', '<', self.id),
+            ('resultado', '!=', 'rechazado')], limit=1)
+        return self.env._('Desfase del lote anterior: %s s', previo.desfase) if previo else False
+
     def _contenido(self):
         """Devuelve el cierre, los registros y la cadena del mensaje guardado."""
         lector = protocolo.Lector(self.mensaje.content)
         _datos, cierre, _firmas = protocolo.lee_cierre(lector)
-        registros, _previo = protocolo.lee_registros(lector, cierre)
-        return cierre, registros, protocolo.recorre_cadena(cierre, registros)
+        registros, _previo = protocolo.lee_registros(lector)
+        cadena = protocolo.recorre_cadena(cierre, registros)
+        return cierre, [datos for datos, _hash in registros], cadena
 
     def _rechaza(self, valores, motivo, secuencia=0, detalle=False):
         """Guarda la evidencia de un lote firmado que no se acusa."""

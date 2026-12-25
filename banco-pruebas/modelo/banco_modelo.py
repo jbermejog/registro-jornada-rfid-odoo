@@ -24,6 +24,7 @@ MANIPULA = {
     'reordena': lambda c, g, r: (c, g, [r[1], r[0]] + r[2:]),
     'inserta': lambda c, g, r: (c, g, r + [r[-1]]),
 }
+POSICION = {'altera fichaje': 1, 'quita 3 ultimos': 6, 'quita intermedio': 3, 'reordena': 1, 'inserta': 9}
 fallos = 0
 
 
@@ -122,6 +123,12 @@ for nombre, m in MANIPULA.items():
     s = Server(); d = Device(s); [d.record_event(T0 + i, 1) for i in range(8)]
     r = sincroniza(d, s, T0 + 9, None, m)
     prueba(nombre, r in ('no_integro', 'firma') and not s.events and len(d.records) == 8, r)
+    if nombre in POSICION:
+        prueba(nombre + ': posicion', s.affected == [POSICION[nombre]], s.affected)
+
+s = Server(); d = Device(s); [d.record_event(T0 + i, 1) for i in range(8)]
+sincroniza(d, s, T0 + 9, None, lambda c, g, r: (c, g, r[:4] + [cambia(r[4], 70)] + r[5:]))
+prueba('hash intermedio alterado: posicion', s.incidents == ['cadena'] and s.affected == [5], s.affected)
 
 s = Server(); d = Device(s); d.record_event(T0 + 1, 1); sincroniza(d, s, T0 + 2)
 antigua = copia(s)
@@ -180,13 +187,17 @@ def refirma(d, **campos):
 s = Server(); d = Device(s); d.record_event(T0 + 1, 1)
 r = sincroniza(d, s, T0 + 2, None, refirma(d, hora=-2 ** 63))
 prueba('hora de cierre extrema, desfase 0', r == 'cuarentena' and d.acknowledgement.fields[10] == 0, r)
+s = Server(); d = Device(s); d.record_event(T0 + 1, 1)
+r = sincroniza(d, s, T0 + 2, None, refirma(d, hora=T0 + 134))
+prueba('reloj adelantado: cuarentena con su desfase', r == 'cuarentena' and d.acknowledgement.fields[10] == -130, r)
 
 s = Server(); d = Device(s)
 b = [RECORD.pack(1, 1, d.device_id, i, T0 + i, bytes([i]) * 32, 1) for i in (3, 4)]
 reto = s.create_session(d.device_id)
 c = BATCH.pack(MAGIC_BATCH, 1, 1, d.device_id, 3, 4, 2, bytes(32), sha256(b'REG1', sha256(b'REG1', bytes(32), b[0]), b[1]),
                T0 + 5, 0, 0, ZERO_HASH, reto)
-r, a = s.submit_batch(c, sign(d._private_key, c), b, None, T0 + 6)
+h3 = sha256(b'REG1', bytes(32), b[0])
+r, a = s.submit_batch(c, sign(d._private_key, c), [b[0] + h3, b[1] + sha256(b'REG1', h3, b[1])], None, T0 + 6)
 prueba('hueco en cuarentena con acuse', r == 'cuarentena' and a and s.incidents == ['hueco'] and set(b) == custodiados(s), r)
 
 s = Server(); d = Device(s); original = d.record_event(T0 + 1, 1)

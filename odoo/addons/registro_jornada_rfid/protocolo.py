@@ -23,8 +23,10 @@ CEROS = bytes(32)
 FICHAJE, INCIDENCIA = 1, 2
 ENTRADA, SALIDA = 1, 2
 TIPOS = {FICHAJE: (ENTRADA, SALIDA), INCIDENCIA: (1, 2, 3)}
+PARADA, AJUSTE, REINICIO = 1, 2, 3
 ACEPTADO, CUARENTENA = 1, 2
 HORA_MINIMA = 1_767_225_600
+HORA_MAXIMA = 4_102_444_800
 ADELANTO_MAXIMO = 120
 MAX_REGISTROS = 10_000
 MAX_SECUENCIA = 2**63 - 1
@@ -39,9 +41,10 @@ REGISTRO = struct.Struct(">BB16sQq32sB")
 CIERRE = struct.Struct(">4sBB16sQQI32s32sqIQ32s32s")
 ACUSE = struct.Struct(">4sBB16sQQI32sBqq32s")
 FIRMA = struct.Struct(">B8sH")
+ELEMENTO = REGISTRO.size + 32
 
 MAX_FIRMAS = 1 + FIRMA.size + LONGITUD_FIRMA[ECDSA_P256]
-MAX_MENSAJE = CIERRE.size + ACUSE.size + 2 * MAX_FIRMAS + 1 + MAX_REGISTROS * REGISTRO.size
+MAX_MENSAJE = CIERRE.size + ACUSE.size + 2 * MAX_FIRMAS + 1 + MAX_REGISTROS * ELEMENTO
 
 
 class MensajeNoValido(ValueError):
@@ -133,6 +136,10 @@ class Lector:
                 raise MensajeNoValido("Firma no admitida")
             firmas.append((algoritmo, clave, self.lee(longitud)))
         return firmas
+
+    def quedan(self):
+        """Devuelve cuántos bytes faltan por leer."""
+        return len(self.datos) - self.posicion
 
     def termina(self):
         """Comprueba que no sobran bytes."""
@@ -229,9 +236,18 @@ def lee_cierre(lector):
     return datos, cierre, lector.lee_firmas(cierre.conjunto)
 
 
-def lee_registros(lector, cierre):
-    """Lee los registros y el acuse previo, que puede faltar, hasta el final."""
-    registros = [lector.lee(REGISTRO.size) for _ in range(cierre.numero)]
+def lee_registros(lector):
+    """Lee los registros con sus hashes y el acuse previo, que puede faltar, hasta el final.
+
+    El número de registros sale de la longitud y no del cierre, para poder señalar cuál falta.
+    """
+    resto = lector.quedan() - 1
+    if resto % ELEMENTO == (ACUSE.size + MAX_FIRMAS) % ELEMENTO:
+        resto -= ACUSE.size + MAX_FIRMAS
+    if resto < 0 or resto % ELEMENTO:
+        raise MensajeNoValido("Longitud incorrecta")
+    registros = [
+        (lector.lee(REGISTRO.size), lector.lee(32)) for _ in range(resto // ELEMENTO)]
     hay_acuse = lector.lee(1)[0]
     if hay_acuse > 1:
         raise MensajeNoValido("Indicador de acuse no admitido")
@@ -266,14 +282,22 @@ def acuse_previo_valido(cierre, previo, clave_servidor):
 
 
 def recorre_cadena(cierre, registros):
-    """Comprueba los registros contra el cierre y devuelve el hash de cada uno."""
+    """Comprueba los registros contra el cierre y devuelve el hash de cada uno.
+
+    Los hashes recibidos no están firmados. Solo señalan el primer registro que no coincide.
+    """
     anterior, cadena = cierre.hash_previo, []
-    for secuencia, datos in enumerate(registros, cierre.primera):
+    for secuencia, (datos, recibido) in enumerate(registros, cierre.primera):
         registro = Registro(*REGISTRO.unpack(datos))
         if registro.dispositivo != cierre.dispositivo or registro.secuencia != secuencia:
             raise RegistrosNoCoinciden("secuencia", secuencia)
         anterior = sha256(b"REG1", anterior, datos)
+        if anterior != recibido:
+            raise RegistrosNoCoinciden("cadena", secuencia)
         cadena.append(anterior)
+    if len(registros) != cierre.numero:
+        raise RegistrosNoCoinciden(
+            "incompleta", cierre.primera + min(len(registros), cierre.numero))
     if anterior != cierre.hash_final:
         raise RegistrosNoCoinciden("cadena")
     return cadena
@@ -294,9 +318,13 @@ def campos_validos(registro, hora_servidor):
     )
 
 
-def crea_acuse(cierre, estado, hora_servidor):
-    """Forma los 123 bytes del acuse. El desfase es 0 si la hora del cierre no es válida."""
-    desfase = hora_servidor - cierre.hora if hora_valida(cierre.hora, hora_servidor) else 0
+def crea_acuse(cierre, estado, hora_servidor, emision):
+    """Forma los 123 bytes del acuse.
+
+    El desfase es la hora de emisión del reto menos la del cierre, para no contar lo que tarda en
+    llegar el lote. Vale 0 si la hora del cierre queda fuera del intervalo del DS3231.
+    """
+    desfase = emision - cierre.hora if HORA_MINIMA <= cierre.hora < HORA_MAXIMA else 0
     return ACUSE.pack(
         b"ACUS", VERSION, cierre.conjunto, cierre.dispositivo, cierre.primera, cierre.ultima,
         cierre.numero, cierre.hash_final, estado, hora_servidor, desfase, cierre.reto)

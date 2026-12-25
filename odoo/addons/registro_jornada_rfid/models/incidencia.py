@@ -8,6 +8,7 @@ from odoo import api, fields, models
 from odoo.exceptions import UserError
 
 from ..campos import EnteroLargo, a_fecha
+from .borrado import APROBADO
 
 MOTIVOS = [
     ('firma', 'Firma no válida o dispositivo no registrado'),
@@ -15,6 +16,7 @@ MOTIVOS = [
     ('mensaje', 'Mensaje firmado mal formado'),
     ('acuse_previo', 'Último acuse no válido'),
     ('secuencia', 'Secuencia o dispositivo no coinciden con el cierre'),
+    ('incompleta', 'Secuencia incompleta o con registros de más'),
     ('cadena', 'Los registros no coinciden con el cierre'),
     ('campo', 'Campo no válido'),
     ('copia_antigua', 'Posible copia antigua de Odoo'),
@@ -23,6 +25,9 @@ MOTIVOS = [
     ('conflicto', 'Registro distinto del original'),
     ('tarjeta', 'Tarjeta sin asignar'),
     ('asistencia', 'Asistencia no creada'),
+    ('reloj_parado', 'El reloj se paró'),
+    ('reloj_ajustado', 'Se cambió la hora del reloj'),
+    ('reloj_retrocede', 'Hora anterior a la del registro previo'),
 ]
 RESOLUCION = {'estado', 'resolucion', 'responsable_id', 'fecha_resolucion'}
 
@@ -58,7 +63,8 @@ class Incidencia(models.Model):
 
     @api.ondelete(at_uninstall=False)
     def _impide_borrado(self):
-        raise UserError(self.env._('Las incidencias no se borran.'))
+        if self.env.context.get('borrado') is not APROBADO:
+            raise UserError(self.env._('Las incidencias no se borran.'))
 
     def _cuenta_firma(self, dispositivo, ahora):
         """Agrupa por dispositivo y hora los mensajes sin firma válida."""
