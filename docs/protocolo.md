@@ -116,7 +116,7 @@ Los tamaños corresponden al conjunto 1. Los errores llevan solo el código HTTP
 
 **Hash de cada registro.** El cierre firmado solo lleva el hash final, que revela que algo cambió, pero no dónde. Con el hash intermedio junto a cada registro, el servidor recalcula la cadena y señala el primero que no coincide. Si faltan o sobran registros, señala la primera secuencia afectada. Los hashes intermedios no están firmados: la posición orienta a quien investiga la incidencia, mientras que la integridad sigue dependiendo del hash final. Quien altere a la vez un registro y su hash también se detecta, aunque la posición señalada será la del registro siguiente o, si no lo hay, ninguna.
 
-**Límite de peticiones.** nginx admite 10 seguidas por IP entre `/sesion` y `/lote`, con o sin barra final, y repone una cada 6 s. En el primer minuto pueden pasar hasta 19 y después, 10 por minuto. Al superarlo responde 429. El dispositivo conserva los registros y reintenta más tarde.
+**Límite de peticiones.** nginx admite 10 seguidas por IP entre `/sesion` y `/lote`, con o sin barra final o prefijo de idioma (`/en/sesion`), que Odoo también acepta, y repone una cada 6 s. En el primer minuto pueden pasar hasta 19 y después, 10 por minuto. Al superarlo responde 429. El dispositivo conserva los registros y reintenta más tarde.
 
 **Reto.** Queda ligado al dispositivo que lo pidió, caduca a los 5 minutos y sirve una vez. Cada dispositivo puede tener 100 vivos. Al pedir otro se descarta el más antiguo. Un dispositivo sin alta o revocado recibe un 403 y no se guarda reto.
 
@@ -223,6 +223,8 @@ El servidor aplica las comprobaciones en este orden y se detiene en la primera q
 **Registro legal.** Los registros aceptados se guardan en un modelo propio que solo admite inserciones, con dispositivo y secuencia únicos. `hr.attendance` se genera a partir de él. Si alguien corrige una asistencia, el registro original permanece.
 
 **Salida olvidada.** Si falta la salida de un día, la asistencia queda abierta y Odoo rechaza la entrada siguiente, con su incidencia. Cuando llega la salida de esa segunda jornada, no se usa para cerrar la primera: se une a la entrada rechazada y forma una asistencia completa. La antigua sigue abierta hasta que una persona la corrige.
+
+**Entrada pulsada por error al salir.** Si la salida llega en los 5 minutos siguientes a la entrada rechazada y la asistencia abierta empezó hace 12 horas o menos, la salida cierra esa asistencia. Con más de 12 horas no se puede distinguir de una salida olvidada, y se aplica la regla anterior. El límite corresponde al descanso mínimo de 12 horas entre jornadas del artículo 34.3 del Estatuto de los Trabajadores. En los dos casos queda la incidencia de la entrada rechazada.
 
 **Borrado a los cuatro años.** Una tarea diaria propone el borrado de los lotes recibidos hace más de cuatro años, salvo los que siguen en cuarentena. Lo aprueba un usuario con un permiso propio y un motivo escrito. Se borran el mensaje, los registros, las incidencias del lote y las asistencias que solo dependen de ellos, y quedan la fecha, el responsable, el motivo y las cantidades. Las posiciones de la cadena se guardan en el dispositivo dado de alta, así que la sincronización continúa.
 

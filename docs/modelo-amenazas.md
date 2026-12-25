@@ -82,7 +82,7 @@ Estados: **M2** se mitiga en la fase 2, **M3** se mitiga en la fase 3, **R** rie
 | Id | Amenaza | Atacante | Tratamiento | Requisito | Estado |
 |---|---|---|---|---|---|
 | AM-21 | Se llena la memoria por falta de sincronización | T | Un megabyte guarda unos 9.200 registros. Aviso en pantalla al 80 % | RF-02, RF-10 | M2 |
-| AM-22 | Se envían lotes basura al servidor | E | Tamaño máximo, verificación de firma antes de guardar y límite de peticiones en nginx, también con barra final | RNF-11 | M2 |
+| AM-22 | Se envían lotes basura al servidor | E | Tamaño máximo, verificación de firma antes de guardar y límite de peticiones en nginx, también con barra final o prefijo de idioma | RNF-11 | M2 |
 | AM-23 | Se bloquea la red WiFi | E | El dispositivo conserva los fichajes y reintenta | RF-02, RF-07 | M2 |
 | AM-24 | Avería, pérdida o robo con fichajes sin sincronizar | L | Sincronización diaria, que limita la pérdida a una jornada | RF-06 | R |
 
