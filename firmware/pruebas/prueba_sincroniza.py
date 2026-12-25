@@ -26,6 +26,15 @@ from prueba_simulador import (  # noqa: E402
 )
 
 IMAGEN = "espressif/idf:v6.1.1"
+NTP = """
+import socket, struct, time
+enchufe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+enchufe.bind(('0.0.0.0', 123))
+while True:
+    peticion, cliente = enchufe.recvfrom(48)
+    ahora = int((time.time() + %d + 2208988800) * 2**32) %% 2**64
+    enchufe.sendto(struct.pack('>BBbb12x8s8sQQ', 0x24, 1, 0, -20, bytes(8), peticion[40:], ahora, ahora), cliente)
+"""
 ALTA = """
 env['registro.jornada.dispositivo'].create(
     {'name': 'qemu', 'identificador': '%s', 'clave_publica': '%s'})
@@ -40,6 +49,22 @@ def direccion_del_servidor():
     return next(str(ip) for ip in nombres.get_values_for_type(x509.IPAddress) if not ip.is_loopback)
 
 
+class ServidorNtp:
+    """Servidor NTP de ensayo con un adelanto fijo, en la misma red que nginx."""
+
+    def __init__(self, adelanto):
+        self.nombre = "registro-jornada-ensayo-ntp"
+        contenedor = compose("ps", "-q", "nginx").strip()
+        subprocess.run(
+            ["docker", "run", "--rm", "-d", "--name", self.nombre, "--network", f"container:{contenedor}",
+             "--entrypoint", "python3", IMAGEN, "-c", NTP % adelanto], capture_output=True, check=True)
+        time.sleep(2)
+
+    def apaga(self):
+        subprocess.run(["docker", "kill", self.nombre], capture_output=True)
+        time.sleep(1)
+
+
 class Placa:
     """ESP32-S3 emulado, con su puerto serie."""
 
@@ -47,13 +72,18 @@ class Placa:
         contenedor = compose("ps", "-q", "nginx").strip()
         red = servidor.rsplit(".", 1)[0]
         propia = f"{red}.{'77' if servidor != f'{red}.77' else '78'}"
+        self.arranca(carpeta, "--network", f"container:{contenedor}", red=[
+            "-nic", f"user,model=open_eth,net={red}.0/24,host={servidor},dhcpstart={propia}"])
+
+    def arranca(self, carpeta, *docker, red):
+        """Enciende la placa con la flash de la carpeta y espera a la consola."""
         self.salida = open(Path(carpeta) / "serie.txt", "w+b")
         self.nombre = "registro-jornada-ensayo-qemu"
         self.proceso = subprocess.Popen(
-            ["docker", "run", "--rm", "-i", "--name", self.nombre, "--network", f"container:{contenedor}",
-             "-v", f"{carpeta}:/flash", IMAGEN, "qemu-system-xtensa", "-M", "esp32s3", "-nographic",
+            ["docker", "run", "--rm", "-i", "--name", self.nombre, *docker, "-v",
+             f"{carpeta}:/flash", IMAGEN, "qemu-system-xtensa", "-M", "esp32s3", "-nographic",
              "-monitor", "none", "-serial", "stdio", "-drive", "file=/flash/flash.bin,if=mtd,format=raw",
-             "-nic", f"user,model=open_eth,net={red}.0/24,host={servidor},dhcpstart={propia}"],
+             *red],
             stdin=subprocess.PIPE, stdout=self.salida, stderr=subprocess.STDOUT)
         self.leido = 0
         self.espera("jornada>")
@@ -146,6 +176,14 @@ class TestFirmware(unittest.TestCase):
             estado = placa.sincroniza()
             self.comprueba(estado, "ACEPTADO", 1)
             self.assertAlmostEqual(int(estado["hora"]), time.time(), delta=5)
+            for adelanto, resultado, error in ((3, "ACEPTADO", 3), (30, "RELOJ", -20)):
+                ntp = ServidorNtp(adelanto)
+                self.addCleanup(ntp.apaga)
+                placa.ordena(f"hora {int(time.time()) - 20}")
+                estado = placa.sincroniza()
+                ntp.apaga()
+                self.assertEqual(estado["sincronizacion"], resultado)
+                self.assertAlmostEqual(int(estado["hora"]) - time.time(), error, delta=5)
             placa.ordena(f"hora {int(time.time()) - 300}")
             estado = placa.sincroniza()
             self.comprueba(estado, "RELOJ", 0)
@@ -163,13 +201,13 @@ class TestFirmware(unittest.TestCase):
             placa.ordena(f"hora {int(time.time())}")
             time.sleep(20)
             self.comprueba(placa.sincroniza(), "ACEPTADO", 0)
-            self.assertEqual(placa.estado()["acusada"], "6")
+            self.assertEqual(placa.estado()["acusada"], "9")
             self.assertIn("ESP_ERR_INVALID_STATE", placa.ordena("alta"))
             for orden in ("baja", "alta", f"carga servidor {identidad['clave_publica']}"):
                 self.assertIn("HECHO", placa.ordena(orden), orden)
             self.assertNotEqual(placa.estado()["huella"], identidad["huella"])
         recuento = consola(RECUENTO).split("RECUENTO", 1)[1]
-        self.assertEqual(recuento.count("0102" + identidad["identificador"]), 6)
+        self.assertEqual(recuento.count("0102" + identidad["identificador"]), 9)
 
 
 if __name__ == "__main__":

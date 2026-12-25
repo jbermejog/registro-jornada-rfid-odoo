@@ -15,6 +15,7 @@ typedef enum {
     SINC_ACEPTADO,
     SINC_CUARENTENA,
     SINC_RETO_CADUCADO,
+    SINC_SIN_RED,
     SINC_SIN_SERVIDOR,
     SINC_RECHAZADO,
     SINC_NO_COINCIDE,
@@ -25,11 +26,21 @@ typedef enum {
 
 /**
  * Se conecta a la red, envía todo lo pendiente en un lote, verifica el acuse, lo guarda, borra lo
- * que cubre y ajusta el reloj, en ese orden.
+ * que cubre, contrasta la hora con NTP y ajusta el reloj, en ese orden.
  *
+ * SINC_SIN_RED indica que la red no aparece, y SINC_SIN_SERVIDOR que aparece pero no se completa la
+ * entrega.
  * SINC_RELOJ indica que el lote se entregó, pero la hora exige ajuste manual.
  */
 sincronizacion_t sincroniza(void);
+
+/**
+ * Decide el desfase que se corrige.
+ *
+ * Con las dos horas a menos de 5 s usa la de NTP. Devuelve ESP_ERR_INVALID_RESPONSE, sin decidir
+ * nada, si no coinciden.
+ */
+esp_err_t sincroniza_contrasta(int64_t ntp_ms, int64_t odoo_ms, int64_t reloj, int64_t *desfase);
 
 /** Devuelve el nombre del último resultado, o EN_CURSO. */
 const char *sincroniza_ultimo(void);

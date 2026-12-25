@@ -4,4 +4,5 @@
 # Copyright (C) 2026 José Javier Bermejo González
 # SPDX-License-Identifier: LGPL-3.0-or-later
 idf_component_register(SRCS "principal.c"
-                       PRIV_REQUIRES almacen alta configuracion esp_pm esp_timer interfaz lector red reloj sincroniza)
+                       PRIV_REQUIRES alimentacion almacen alta configuracion esp_pm esp_timer interfaz lector red reloj
+                                     sincroniza)

@@ -4,11 +4,18 @@
 # Copyright (C) 2026 José Javier Bermejo González
 # SPDX-License-Identifier: LGPL-3.0-or-later
 menu "Sincronización"
-    config SINCRONIZA_REINTENTO_S
-        int "Segundos entre intentos mientras hay registros pendientes"
-        default 30
-        range 5 3600
+    config SINCRONIZA_INTERVALO_MIN
+        int "Minutos entre búsquedas de la red mientras hay registros pendientes"
+        default 5
+        range 1 60
         help
-            RF-06 exige completar la entrega en menos de 2 minutos desde que hay cobertura.
+            RF-06 exige completar la entrega en menos de 10 minutos desde que hay cobertura. Se
+            comprueba con el valor por defecto. Con más de 8 minutos no se cumple.
             Un valor menor gasta más batería fuera de ella.
+    config SINCRONIZA_NTP_SERVIDOR
+        string "Servidor NTP con el que se contrasta la hora (vacío para no usarlo)"
+        default "ntp.roa.es"
+        help
+            Real Instituto y Observatorio de la Armada, que mantiene la hora legal en España.
+            Necesita DNS y salida a Internet por el puerto UDP 123.
 endmenu

@@ -13,11 +13,15 @@
 #include "almacen.h"
 #include "configuracion.h"
 #include "esp_http_client.h"
+#include "esp_timer.h"
+#include "ntp.h"
 #include "red.h"
 #include "reloj.h"
 
 #define ESPERA_MS 15000
 #define ESPERA_RED_MS 15000
+#define ESPERA_NTP_MS 3000
+#define DISCREPANCIA_MAXIMA_MS 5000
 #define SESION_BYTES 21
 #define RETO_RESPUESTA_BYTES 37
 #define RESPUESTA_BYTES (ACUSE_FIRMADO_BYTES + 1)
@@ -114,15 +118,16 @@ static bool envia_lote(esp_http_client_handle_t cliente, const cierre_t *cierre,
 {
     const uint8_t *previo = almacen_ultimo_acuse();
     const uint8_t hay_previo = previo != NULL;
-    size_t longitud = CIERRE_BYTES + FIRMAS_BYTES + (cierre->ultima - cierre->primera + 1) * REGISTRO_BYTES
+    size_t longitud = CIERRE_BYTES + FIRMAS_BYTES + (cierre->ultima - cierre->primera + 1) * (REGISTRO_BYTES + HASH_BYTES)
         + 1 + (hay_previo ? ACUSE_FIRMADO_BYTES : 0);
     if (!abre(cliente, "/lote", longitud) || !envia(cliente, datos, CIERRE_BYTES)
         || !envia(cliente, firmas, FIRMAS_BYTES)) {
         return false;
     }
     for (uint64_t secuencia = cierre->primera; secuencia <= cierre->ultima; secuencia++) {
-        uint8_t registro[REGISTRO_BYTES], hash[HASH_BYTES];
-        if (almacen_lee(secuencia, registro, hash) != ESP_OK || !envia(cliente, registro, sizeof registro)) {
+        uint8_t elemento[REGISTRO_BYTES + HASH_BYTES];
+        if (almacen_lee(secuencia, elemento, elemento + REGISTRO_BYTES) != ESP_OK
+            || !envia(cliente, elemento, sizeof elemento)) {
             return false;
         }
     }
@@ -137,6 +142,33 @@ static bool acuse_valido(const cierre_t *cierre, const uint8_t respuesta[RESPUES
         && memcmp(acuse->dispositivo, cierre->dispositivo, IDENTIFICADOR_BYTES) == 0
         && acuse->ultima == cierre->ultima
         && memcmp(acuse->hash_final, cierre->hash_final, HASH_BYTES) == 0;
+}
+
+esp_err_t sincroniza_contrasta(int64_t ntp_ms, int64_t odoo_ms, int64_t reloj, int64_t *desfase)
+{
+    if (llabs(ntp_ms - odoo_ms) > DISCREPANCIA_MAXIMA_MS) {
+        return ESP_ERR_INVALID_RESPONSE;
+    }
+    *desfase = ntp_ms / 1000 - reloj;
+    return ESP_OK;
+}
+
+/** Corrige el reloj con NTP si coincide con Odoo, o con el acuse si NTP no responde. */
+static esp_err_t corrige_reloj(const acuse_t *acuse, int64_t recibido_us)
+{
+    int64_t ntp_ms, ahora, desfase = acuse->desfase;
+    if (CONFIG_SINCRONIZA_NTP_SERVIDOR[0] != '\0'
+        && ntp_hora(CONFIG_SINCRONIZA_NTP_SERVIDOR, ESPERA_NTP_MS, &ntp_ms) == ESP_OK) {
+        int64_t odoo_ms = acuse->hora * 1000 + (esp_timer_get_time() - recibido_us) / 1000;
+        esp_err_t resultado = reloj_lee(&ahora);
+        if (resultado == ESP_OK) {
+            resultado = sincroniza_contrasta(ntp_ms, odoo_ms, ahora, &desfase);
+        }
+        if (resultado != ESP_OK) {
+            return resultado;
+        }
+    }
+    return reloj_ajusta(desfase);
 }
 
 static sincronizacion_t entrega(esp_http_client_handle_t cliente)
@@ -159,6 +191,7 @@ static sincronizacion_t entrega(esp_http_client_handle_t cliente)
         return SINC_SIN_SERVIDOR;
     }
     int codigo = recibe(cliente, respuesta, sizeof respuesta);
+    int64_t recibido_us = esp_timer_get_time();
     if (codigo != 200) {
         return resultado_http(codigo);
     }
@@ -168,7 +201,7 @@ static sincronizacion_t entrega(esp_http_client_handle_t cliente)
     if (almacen_guarda_acuse(respuesta) != ESP_OK) {
         return SINC_FALLO;
     }
-    if (memcmp(acuse.reto, cierre.reto, RETO_BYTES) == 0 && reloj_ajusta(acuse.desfase) != ESP_OK) {
+    if (memcmp(acuse.reto, cierre.reto, RETO_BYTES) == 0 && corrige_reloj(&acuse, recibido_us) != ESP_OK) {
         return SINC_RELOJ;
     }
     return acuse.estado == ACUSE_ACEPTADO ? SINC_ACEPTADO : SINC_CUARENTENA;
@@ -188,8 +221,9 @@ static sincronizacion_t conecta_y_entrega(void)
     if (strncmp(opciones.url, "https://", 8) != 0) {
         return SINC_FALLO;
     }
-    if (red_conecta(configuracion()->red, configuracion()->clave_red, ESPERA_RED_MS) != ESP_OK) {
-        return SINC_SIN_SERVIDOR;
+    esp_err_t red = red_conecta(configuracion()->red, configuracion()->clave_red, ESPERA_RED_MS);
+    if (red != ESP_OK) {
+        return red == ESP_ERR_NOT_FOUND ? SINC_SIN_RED : SINC_SIN_SERVIDOR;
     }
     esp_http_client_handle_t cliente = esp_http_client_init(&opciones);
     if (cliente == NULL) {
@@ -224,6 +258,7 @@ const char *sincroniza_ultimo(void)
         [SINC_ACEPTADO] = "ACEPTADO",
         [SINC_CUARENTENA] = "CUARENTENA",
         [SINC_RETO_CADUCADO] = "RETO_CADUCADO",
+        [SINC_SIN_RED] = "SIN_RED",
         [SINC_SIN_SERVIDOR] = "SIN_SERVIDOR",
         [SINC_RECHAZADO] = "RECHAZADO",
         [SINC_NO_COINCIDE] = "NO_COINCIDE",

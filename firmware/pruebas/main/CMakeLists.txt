@@ -5,8 +5,9 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
 set(vectores ${CMAKE_CURRENT_BINARY_DIR}/vectores.h)
 set(origen ${CMAKE_CURRENT_LIST_DIR}/../../../banco-pruebas/vectores/v1.json)
-idf_component_register(SRCS "pruebas.c" "prueba_protocolo.c" "prueba_almacen.c" "prueba_reloj.c" "prueba_desfire.c"
-                       PRIV_REQUIRES unity almacen configuracion lector registro reloj esp_partition
+idf_component_register(SRCS "pruebas.c" "prueba_protocolo.c" "prueba_almacen.c" "prueba_reloj.c" "prueba_ntp.c"
+                            "prueba_desfire.c"
+                       PRIV_REQUIRES unity almacen configuracion lector red registro reloj sincroniza esp_partition
                        PRIV_INCLUDE_DIRS ${CMAKE_CURRENT_BINARY_DIR})
 idf_build_get_property(python PYTHON)
 add_custom_command(OUTPUT ${vectores}

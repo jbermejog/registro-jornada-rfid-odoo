@@ -88,6 +88,9 @@ void red_desconecta(void)
 #include "esp_wifi.h"
 
 #define INTENTOS 3
+/* Las balizas salen cada 102,4 ms, así que en cada canal caben dos. */
+#define ESCUCHA_MS 240
+#define PUNTOS_MAXIMO 10
 
 static void encendida(void *contexto, esp_event_base_t base, int32_t suceso, void *datos)
 {
@@ -125,20 +128,56 @@ esp_err_t red_inicia(void)
         ? esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, sin_red, NULL) : resultado;
 }
 
+/**
+ * Escucha las balizas de todos los canales y elige el punto de acceso con más señal.
+ *
+ * La búsqueda es pasiva para no difundir el nombre de la red ni la MAC fuera de la empresa. A
+ * cambio, no encuentra una red con el nombre oculto.
+ */
+static esp_err_t busca(const char *nombre, wifi_sta_config_t *destino)
+{
+    static wifi_ap_record_t puntos[PUNTOS_MAXIMO];
+    const wifi_scan_config_t escucha = {
+        .ssid = (uint8_t *)nombre, .scan_type = WIFI_SCAN_TYPE_PASSIVE, .scan_time.passive = ESCUCHA_MS};
+    uint16_t numero = PUNTOS_MAXIMO;
+    esp_err_t resultado = esp_wifi_scan_start(&escucha, true);
+    if (resultado == ESP_OK) {
+        resultado = esp_wifi_scan_get_ap_records(&numero, puntos);
+    }
+    if (resultado != ESP_OK) {
+        return resultado;
+    }
+    if (numero == 0) {
+        return ESP_ERR_NOT_FOUND;
+    }
+    const wifi_ap_record_t *mejor = puntos;
+    for (int i = 1; i < numero; i++) {
+        mejor = puntos[i].rssi > mejor->rssi ? &puntos[i] : mejor;
+    }
+    destino->channel = mejor->primary;
+    destino->bssid_set = true;
+    memcpy(destino->bssid, mejor->bssid, sizeof destino->bssid);
+    return ESP_OK;
+}
+
 esp_err_t red_conecta(const char *nombre, const char *clave, int espera_ms)
 {
     wifi_config_t configuracion = {.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK};
     strlcpy((char *)configuracion.sta.ssid, nombre, sizeof configuracion.sta.ssid);
     strlcpy((char *)configuracion.sta.password, clave, sizeof configuracion.sta.password);
     xEventGroupClearBits(sucesos, ENCENDIDA | CON_DIRECCION);
-    esp_err_t resultado = esp_wifi_set_config(WIFI_IF_STA, &configuracion);
-    if (resultado == ESP_OK) {
-        resultado = esp_wifi_start();
-    }
+    esp_err_t resultado = esp_wifi_start();
     if (resultado != ESP_OK) {
         return resultado;
     }
     xEventGroupWaitBits(sucesos, ENCENDIDA, pdFALSE, pdFALSE, pdMS_TO_TICKS(espera_ms));
+    resultado = busca(nombre, &configuracion.sta);
+    if (resultado == ESP_OK) {
+        resultado = esp_wifi_set_config(WIFI_IF_STA, &configuracion);
+    }
+    if (resultado != ESP_OK) {
+        return resultado;
+    }
     for (int i = 0; i < INTENTOS; i++) {
         xEventGroupClearBits(sucesos, SIN_RED | AUSENTE);
         resultado = esp_wifi_connect();
@@ -149,7 +188,7 @@ esp_err_t red_conecta(const char *nombre, const char *clave, int espera_ms)
             return resultado;
         }
     }
-    return resultado;
+    return ESP_ERR_TIMEOUT;
 }
 
 void red_desconecta(void)

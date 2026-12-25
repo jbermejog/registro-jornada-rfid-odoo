@@ -1,0 +1,16 @@
+# Registro de jornada sin conexión con dispositivo RFID portátil integrado en Odoo
+# Trabajo Fin de Estudios del Grado en Ingeniería Informática,
+# Universidad Internacional de La Rioja (UNIR).
+# Copyright (C) 2026 José Javier Bermejo González
+# SPDX-License-Identifier: LGPL-3.0-or-later
+menu "Alimentación externa"
+    config ALIMENTACION_GPIO
+        int "GPIO que detecta los 5 V del cargador (-1 si no se conecta)"
+        default -1
+        range -1 21
+        help
+            Se conecta a la entrada de 5 V del cargador, antes de la batería, con un divisor de
+            100 kOhm hacia los 5 V y 150 kOhm hacia masa. Al enchufarlo, el dispositivo busca la red
+            sin esperar al siguiente intento. No sirve la salida de 5 V de un elevador, que siempre
+            tiene tensión.
+endmenu

@@ -8,6 +8,7 @@
 #include <stdatomic.h>
 #include <stdio.h>
 
+#include "alimentacion.h"
 #include "almacen.h"
 #include "alta.h"
 #include "configuracion.h"
@@ -26,6 +27,8 @@
 #define AVISO_MS 3000
 #define REPOSO_MS (60 * 60 * 1000)
 #define NO_COINCIDE_MAXIMO 3
+#define INTERVALO_S (CONFIG_SINCRONIZA_INTERVALO_MIN * 60)
+#define REPETICION_S 30
 #define LLENO_PORCENTAJE 80
 
 static atomic_bool hay_error;
@@ -99,17 +102,22 @@ static void ficha(void)
 static void tarea_sincroniza(void *contexto)
 {
     int no_coincide = 0;
+    bool repite = false;
     while (true) {
-        bool detenida = false;
+        bool detenida = false, incompleta = false;
         if (configuracion_completa()) {
             sincronizacion_t resultado = sincroniza();
             no_coincide = resultado == SINC_NO_COINCIDE ? no_coincide + 1 : 0;
             detenida = resultado == SINC_RECHAZADO || no_coincide >= NO_COINCIDE_MAXIMO;
-            if (resultado != SINC_NADA && resultado != SINC_SIN_SERVIDOR) {
+            incompleta = resultado == SINC_SIN_SERVIDOR;
+            if (resultado != SINC_NADA && resultado != SINC_SIN_RED && !incompleta) {
                 hay_error = resultado == SINC_CUARENTENA || resultado > SINC_SIN_SERVIDOR;
             }
         }
-        ulTaskNotifyTake(pdTRUE, detenida ? portMAX_DELAY : pdMS_TO_TICKS(CONFIG_SINCRONIZA_REINTENTO_S * 1000));
+        /* Si la red aparece y la entrega falla, se repite una sola vez antes de volver al intervalo. */
+        repite = incompleta && !repite;
+        ulTaskNotifyTake(pdTRUE, detenida ? portMAX_DELAY
+                                          : pdMS_TO_TICKS((repite ? REPETICION_S : INTERVALO_S) * 1000));
     }
 }
 
@@ -117,6 +125,16 @@ static void pide_sincronizar(void)
 {
     if (tarea != NULL) {
         xTaskNotifyGive(tarea);
+    }
+}
+
+/** Al enchufar el cargador se busca la red sin esperar. Si no aparece, no se emite nada. */
+static void pide_sincronizar_enchufado(void)
+{
+    BaseType_t cede = pdFALSE;
+    if (tarea != NULL) {
+        vTaskNotifyGiveFromISR(tarea, &cede);
+        portYIELD_FROM_ISR(cede);
     }
 }
 
@@ -166,6 +184,7 @@ void app_main(void)
     esp_err_t memoria = recupera();
     ESP_ERROR_CHECK(red_inicia());
     ESP_ERROR_CHECK(alta_inicia(pide_sincronizar));
+    ESP_ERROR_CHECK(alimentacion_inicia(pide_sincronizar_enchufado));
     ESP_ERROR_CHECK(permite_reposo());
     printf("pantalla %d reloj %d lector %d memoria %s\n", pantalla, reloj, lector, esp_err_to_name(memoria));
     if (memoria == ESP_OK) {

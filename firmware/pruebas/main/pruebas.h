@@ -12,4 +12,5 @@
 void pruebas_protocolo(void);
 void pruebas_almacen(void);
 void pruebas_reloj(void);
+void pruebas_ntp(void);
 void pruebas_desfire(void);

@@ -12,7 +12,11 @@
 /** Prepara la interfaz, sin conectarla. No abre ningún puerto a la escucha. */
 esp_err_t red_inicia(void);
 
-/** Se conecta a la red de la empresa y espera a tener dirección. */
+/**
+ * Busca la red de la empresa sin emitir nada, se conecta si la oye y espera a tener dirección.
+ *
+ * Devuelve ESP_ERR_NOT_FOUND si la red no aparece y ESP_ERR_TIMEOUT si aparece y la conexión falla.
+ */
 esp_err_t red_conecta(const char *nombre, const char *clave, int espera_ms);
 
 /** Se desconecta y apaga la radio. */

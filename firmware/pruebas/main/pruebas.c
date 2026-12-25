@@ -27,6 +27,7 @@ void app_main(void)
     pruebas_protocolo();
     pruebas_almacen();
     pruebas_reloj();
+    pruebas_ntp();
     pruebas_desfire();
     UNITY_END();
     fflush(stdout);
