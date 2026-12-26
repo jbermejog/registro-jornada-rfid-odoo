@@ -208,7 +208,9 @@ El servidor aplica las comprobaciones en este orden y se detiene en la primera q
 
 **Lote repetido.** Se reconoce por dispositivo, última secuencia y hash final, solo entre los lotes acusados. Un lote atrasado que otro posterior ya contiene cuenta como solape: si coincide se acepta, y las posiciones no retroceden.
 
-**Cuarentena con y sin acuse.** Si los registros no coinciden con el cierre firmado, lo recibido no es lo que envió el dispositivo. Acusarlo haría borrar la única copia buena, así que Odoo guarda la evidencia, no acusa y el dispositivo reintenta. Al tercer fallo la pantalla muestra error y los datos se extraen por el puerto serie.
+**Cuarentena con y sin acuse.** Si los registros no coinciden con el cierre firmado, lo recibido no es lo que envió el dispositivo. Acusarlo haría borrar la única copia buena, así que Odoo guarda la evidencia, no acusa y el dispositivo reintenta. La pantalla muestra error desde el primer fallo. Al tercero seguido el dispositivo deja de reintentar, y los datos se extraen por el puerto serie.
+
+**Rechazo del servidor.** Si el servidor responde 403, porque el dispositivo no está registrado, está revocado o su firma no es válida, la pantalla muestra error y el dispositivo deja de buscar la red desde el primer rechazo. Conserva los registros. En los dos casos vuelve a intentarlo con la orden `sincroniza`, al reiniciar o al enchufar el cargador, si está montado el divisor de 5 V.
 
 **Después de una cuarentena.** El servidor guarda dos posiciones por dispositivo, la última aceptada y la última custodiada, con su secuencia y su hash. Los lotes nuevos se comparan con la custodiada, y quedan también en cuarentena mientras haya lotes sin resolver.
 
