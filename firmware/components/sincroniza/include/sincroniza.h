@@ -25,12 +25,13 @@ typedef enum {
 } sincronizacion_t;
 
 /**
- * Se conecta a la red, envía todo lo pendiente en un lote, verifica el acuse, lo guarda, borra lo
- * que cubre, contrasta la hora con NTP y ajusta el reloj, en ese orden.
+ * Se conecta a la red y envía lo pendiente en lotes, hasta cuatro. De cada uno verifica el acuse, lo
+ * guarda y borra lo que cubre. Tras el último contrasta la hora con NTP y ajusta el reloj.
  *
  * SINC_SIN_RED indica que la red no aparece, y SINC_SIN_SERVIDOR que aparece pero no se completa la
  * entrega.
- * SINC_RELOJ indica que el lote se entregó, pero la hora exige ajuste manual.
+ * SINC_CUARENTENA indica que algún lote quedó en cuarentena, aunque el último se aceptara.
+ * SINC_RELOJ indica que los lotes se entregaron, pero la hora exige ajuste manual.
  */
 sincronizacion_t sincroniza(void);
 

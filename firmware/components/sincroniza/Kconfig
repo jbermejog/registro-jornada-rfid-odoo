@@ -9,9 +9,16 @@ menu "Sincronización"
         default 5
         range 1 60
         help
-            RF-06 exige completar la entrega en menos de 10 minutos desde que hay cobertura. Se
-            comprueba con el valor por defecto. Con más de 8 minutos no se cumple.
+            RF-06 exige completar la entrega en menos de 15 minutos desde que hay cobertura. Se
+            comprueba con el valor por defecto. Con más de 13 minutos no se cumple.
             Un valor menor gasta más batería fuera de ella.
+    config SINCRONIZA_LOTE_MAXIMO
+        int "Registros por lote"
+        default 250
+        range 1 1000
+        help
+            El dispositivo espera la respuesta 15 s, y Odoo tarda más cuanto mayor es el lote. Lo que
+            no cabe sale en los lotes siguientes, hasta cuatro por sesión.
     config SINCRONIZA_NTP_SERVIDOR
         string "Servidor NTP con el que se contrasta la hora (vacío para no usarlo)"
         default "ntp.roa.es"

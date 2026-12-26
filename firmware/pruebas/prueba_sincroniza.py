@@ -9,6 +9,7 @@ La red, el reloj y la flash son emulados. No hay lector, así que los registros
 son las incidencias que el propio firmware anota.
 """
 
+import json
 import re
 import subprocess
 import sys
@@ -23,7 +24,7 @@ sys.path.insert(0, str(RAIZ / "banco-pruebas" / "simulador"))
 from cryptography import x509  # noqa: E402
 from cryptography.hazmat.primitives.serialization import Encoding, load_pem_private_key  # noqa: E402
 from prueba_simulador import (  # noqa: E402
-    BASE, RECUENTO, SECRETOS, compose, consola, public_key_bytes,
+    BASE, ENTORNO, ODOO, RECUENTO, SECRETOS, compose, consola, public_key_bytes,
 )
 
 IMAGEN = "espressif/idf:v6.1.1"
@@ -38,8 +39,22 @@ while True:
 """
 ALTA = """
 env['registro.jornada.dispositivo'].create(
-    {'name': 'qemu', 'identificador': '%s', 'clave_publica': '%s'})
+    {'name': '%s', 'identificador': '%s', 'clave_publica': '%s'})
 env.cr.commit()
+"""
+RETIENE = """
+BEGIN;
+SELECT id FROM registro_jornada_dispositivo WHERE identificador = '%s' FOR NO KEY UPDATE;
+SELECT pg_sleep(10);
+COMMIT;
+"""
+LOTES = """
+import json
+dispositivo = env['registro.jornada.dispositivo'].search([('identificador', '=', '%s')])
+print('LOTES' + json.dumps({
+    'lotes': [[l.primera, l.ultima] for l in dispositivo.lote_ids.sorted('id')],
+    'secuencias': env['registro.jornada.registro'].search(
+        [('dispositivo_id', '=', dispositivo.id)], order='secuencia').mapped('secuencia')}))
 """
 
 
@@ -48,6 +63,12 @@ def direccion_del_servidor():
     certificado = x509.load_pem_x509_certificate((SECRETOS / "servidor.crt").read_bytes())
     nombres = certificado.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
     return next(str(ip) for ip in nombres.get_values_for_type(x509.IPAddress) if not ip.is_loopback)
+
+
+def clave_del_servidor():
+    """Devuelve la clave pública con la que se verifican los acuses."""
+    firma = load_pem_private_key((SECRETOS / "firma_servidor.pem").read_bytes(), password=None)
+    return public_key_bytes(firma.public_key()).hex()
 
 
 class ServidorNtp:
@@ -143,31 +164,36 @@ class TestFirmware(unittest.TestCase):
     def comprueba(self, estado, resultado, pendientes):
         self.assertEqual((estado["sincronizacion"], estado["pendientes"]), (resultado, str(pendientes)))
 
+    def enciende(self, carpeta, servidor):
+        """Arranca una placa recién grabada y le carga los datos del alta, salvo la clave del servidor."""
+        flash = Path(__file__).parents[1] / "build" / "qemu" / "flash.bin"
+        (Path(carpeta) / "flash.bin").write_bytes(flash.read_bytes())
+        ca = x509.load_pem_x509_certificate((SECRETOS / "ca.crt").read_bytes()).public_bytes(Encoding.DER)
+        placa = Placa(carpeta, servidor)
+        self.addCleanup(lambda: placa.apaga() if placa.proceso.poll() is None else None)
+        self.assertIn("HECHO", placa.ordena("alta"))
+        for campo, valor in {
+            "tarjeta": "00" * 16, "aplicacion": "010203",
+            "seudonimo": (SECRETOS / "seudonimizacion").read_text(), "ca": ca.hex(),
+            "url": f"https://{servidor}", "red": "emulada", "clave_red": "emulada",
+        }.items():
+            self.assertIn("HECHO", placa.ordena(f"carga {campo} {valor}"), campo)
+        return placa, placa.estado()
+
     def test_rf04_alta_sincronizacion_y_corte(self):
         servidor = direccion_del_servidor()
-        ca = x509.load_pem_x509_certificate((SECRETOS / "ca.crt").read_bytes()).public_bytes(Encoding.DER)
-        firma = load_pem_private_key((SECRETOS / "firma_servidor.pem").read_bytes(), password=None)
         with tempfile.TemporaryDirectory() as carpeta:
-            flash = Path(__file__).parents[1] / "build" / "qemu" / "flash.bin"
-            (Path(carpeta) / "flash.bin").write_bytes(flash.read_bytes())
-            placa = Placa(carpeta, servidor)
-            self.addCleanup(lambda: placa.apaga() if placa.proceso.poll() is None else None)
-            self.assertIn("HECHO", placa.ordena("alta"))
-            identidad = placa.estado()
-            for campo, valor in {
-                "servidor": identidad["clave_publica"], "tarjeta": "00" * 16, "aplicacion": "010203",
-                "seudonimo": (SECRETOS / "seudonimizacion").read_text(), "ca": ca.hex(),
-                "url": f"https://{servidor}", "red": "emulada", "clave_red": "emulada",
-            }.items():
-                self.assertIn("HECHO", placa.ordena(f"carga {campo} {valor}"), campo)
+            placa, identidad = self.enciende(carpeta, servidor)
+            self.assertIn("HECHO", placa.ordena(f"carga servidor {identidad['clave_publica']}"))
             self.assertIn("HECHO", placa.ordena(f"hora {int(time.time())}"))
-            self.assertEqual(placa.estado()["completa"], "1")
+            estado = placa.estado()
+            self.assertEqual((estado["completa"], estado["pendientes"], estado["fichajes"]), ("1", "1", "0"))
             self.assertIn("ESP_ERR_INVALID_STATE", placa.ordena(f"prepara {'00' * 16}"))
 
             self.comprueba(placa.sincroniza(), "RECHAZADO", 1)
-            consola(ALTA % (identidad["identificador"], identidad["clave_publica"]))
+            consola(ALTA % ("qemu", identidad["identificador"], identidad["clave_publica"]))
             self.comprueba(placa.sincroniza(), "ACUSE_NO_VALIDO", 1)
-            placa.ordena(f"carga servidor {public_key_bytes(firma.public_key()).hex()}")
+            placa.ordena(f"carga servidor {clave_del_servidor()}")
             self.comprueba(placa.sincroniza(), "ACEPTADO", 0)
             for campo in ("servidor", "seudonimo", "tarjeta", "aplicacion", "ca", "url"):
                 self.assertIn("ESP_ERR_NOT_ALLOWED", placa.ordena(f"carga {campo} 00"), campo)
@@ -194,6 +220,7 @@ class TestFirmware(unittest.TestCase):
             exportado = placa.ordena("exporta")
             placa.apaga()
             placa = Placa(carpeta, servidor)
+            self.addCleanup(placa.apaga)
             estado = placa.estado()
             self.assertEqual(estado["huella"], identidad["huella"])
             self.assertIn("ESP_ERR_NOT_ALLOWED", placa.ordena("carga servidor 00"))
@@ -209,6 +236,55 @@ class TestFirmware(unittest.TestCase):
             self.assertNotEqual(placa.estado()["huella"], identidad["huella"])
         recuento = consola(RECUENTO).split("RECUENTO", 1)[1]
         self.assertEqual(recuento.count("0102" + identidad["identificador"]), 9)
+
+    def test_rf06_varios_lotes(self):
+        """Con lotes de 4 registros, cada orden hora añade uno. La última es exacta y no se corrige."""
+        servidor = direccion_del_servidor()
+
+        def genera(numero):
+            for _ in range(numero):
+                self.assertIn("HECHO", placa.ordena(f"hora {round(time.time())}"))
+            time.sleep(60)
+
+        def lotes():
+            salida = consola(LOTES % identidad["identificador"])
+            return json.loads(salida.split("LOTES", 1)[1].splitlines()[0])
+
+        with tempfile.TemporaryDirectory() as carpeta:
+            placa, identidad = self.enciende(carpeta, servidor)
+            self.assertIn("HECHO", placa.ordena(f"carga servidor {clave_del_servidor()}"))
+            consola(ALTA % ("lotes", identidad["identificador"], identidad["clave_publica"]))
+            genera(10)
+            self.comprueba(placa.sincroniza(), "ACEPTADO", 0)
+            self.assertEqual(lotes()["lotes"], [[1, 4], [5, 8], [9, 10]])
+            genera(18)
+            self.comprueba(placa.sincroniza(), "ACEPTADO", 2)
+            self.assertEqual(lotes()["lotes"][3:], [[11, 14], [15, 18], [19, 22], [23, 26]])
+            time.sleep(60)
+            self.comprueba(placa.sincroniza(), "ACEPTADO", 0)
+            placa.apaga()
+        self.assertEqual(lotes()["secuencias"], list(range(1, 29)))
+
+    def test_rf09_odoo_tarda_en_responder(self):
+        """Lo que tarda Odoo en procesar el lote no cuenta como diferencia con NTP."""
+        servidor = direccion_del_servidor()
+        with tempfile.TemporaryDirectory() as carpeta:
+            placa, identidad = self.enciende(carpeta, servidor)
+            self.assertIn("HECHO", placa.ordena(f"carga servidor {clave_del_servidor()}"))
+            consola(ALTA % ("lento", identidad["identificador"], identidad["clave_publica"]))
+            ntp = ServidorNtp(0)
+            self.addCleanup(ntp.apaga)
+            self.assertIn("HECHO", placa.ordena(f"hora {round(time.time())}"))
+            bloqueo = subprocess.Popen(
+                ["docker", "compose", "exec", "-T", "postgres", "psql", "-U", "postgres", "-d", BASE,
+                 "-c", RETIENE % identidad["identificador"]], cwd=ODOO, env=ENTORNO, stdout=subprocess.DEVNULL)
+            time.sleep(1)
+            inicio = time.monotonic()
+            estado = placa.sincroniza()
+            self.assertEqual(bloqueo.wait(), 0)
+            self.assertGreater(time.monotonic() - inicio, 7)
+            self.comprueba(estado, "ACEPTADO", 0)
+            placa.apaga()
 
 
 if __name__ == "__main__":
