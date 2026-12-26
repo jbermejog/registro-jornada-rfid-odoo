@@ -28,8 +28,9 @@
 #define PAGINA_SEGUNDA 2
 #else
 #define ALTO 64
-#define PAGINA_PRIMERA 1
-#define PAGINA_SEGUNDA 5
+#define PAGINA_PRIMERA 0
+#define PAGINA_SEGUNDA 3
+#define PAGINA_TERCERA 6
 #endif
 #define ESCALA 2
 #define REBOTE_US 50000
@@ -140,7 +141,7 @@ static void dibuja(const char *texto, int pagina)
     }
 }
 
-void interfaz_muestra(const char *primera, const char *segunda)
+void interfaz_muestra(const char *primera, const char *segunda, const char *tercera)
 {
     if (pantalla == NULL) {
         return;
@@ -148,6 +149,11 @@ void interfaz_muestra(const char *primera, const char *segunda)
     memset(puntos, 0, sizeof puntos);
     dibuja(primera, PAGINA_PRIMERA);
     dibuja(segunda, PAGINA_SEGUNDA);
+#ifdef PAGINA_TERCERA
+    if (tercera != NULL) {
+        dibuja(tercera, PAGINA_TERCERA);
+    }
+#endif
     esp_lcd_panel_draw_bitmap(pantalla, 0, 0, ANCHO, ALTO, puntos);
     esp_lcd_panel_disp_on_off(pantalla, true);
 }

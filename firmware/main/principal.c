@@ -36,16 +36,23 @@ static TaskHandle_t tarea;
 
 static void avisa(const char *primera, const char *segunda)
 {
-    interfaz_muestra(primera, segunda);
+    interfaz_muestra(primera, segunda, NULL);
     vTaskDelay(pdMS_TO_TICKS(AVISO_MS));
     interfaz_apaga();
+}
+
+static void muestra_espera(tipo_t tipo)
+{
+    char pendientes[32];
+    snprintf(pendientes, sizeof pendientes, "PEND %zu", almacen_fichajes_pendientes());
+    interfaz_muestra(tipo == TIPO_ENTRADA ? "ENTRADA" : "SALIDA", "TARJETA", hay_error ? "ERROR SINC" : pendientes);
 }
 
 static esp_err_t espera_tarjeta(tipo_t *tipo, uint8_t uid[UID_BYTES])
 {
     int64_t limite = esp_timer_get_time() + ESPERA_TARJETA_MS * 1000LL;
     *tipo = TIPO_ENTRADA;
-    interfaz_muestra("ENTRADA", "TARJETA");
+    muestra_espera(*tipo);
     esp_err_t resultado = lector_enciende();
     if (resultado != ESP_OK) {
         return resultado;
@@ -54,7 +61,7 @@ static esp_err_t espera_tarjeta(tipo_t *tipo, uint8_t uid[UID_BYTES])
     while (resultado == ESP_ERR_NOT_FOUND && esp_timer_get_time() < limite) {
         if (interfaz_pulsado(100)) {
             *tipo = *tipo == TIPO_ENTRADA ? TIPO_SALIDA : TIPO_ENTRADA;
-            interfaz_muestra(*tipo == TIPO_ENTRADA ? "ENTRADA" : "SALIDA", "TARJETA");
+            muestra_espera(*tipo);
         }
         resultado = lector_lee(configuracion()->aplicacion, uid);
     }
@@ -93,9 +100,9 @@ static void ficha(void)
         avisa("ERROR", resultado == ESP_ERR_NO_MEM ? "LLENO" : "MEMORIA");
         return;
     }
-    size_t numero = almacen_pendientes();
-    bool lleno = numero * 100 >= almacen_capacidad() * LLENO_PORCENTAJE;
-    snprintf(pendientes, sizeof pendientes, "%s%zu", lleno ? "LLENO " : "PEND ", numero);
+    bool lleno = almacen_pendientes() * 100 >= almacen_capacidad() * LLENO_PORCENTAJE;
+    snprintf(pendientes, sizeof pendientes, "%s%zu", lleno ? "LLENO " : "PEND ",
+             almacen_fichajes_pendientes());
     avisa("CORRECTO", hay_error ? "ERROR SINC" : pendientes);
 }
 
@@ -191,7 +198,7 @@ void app_main(void)
         xTaskCreate(tarea_sincroniza, "sincroniza", 12288, NULL, 4, &tarea);
     }
     if (memoria != ESP_OK || !reloj || !lector) {
-        interfaz_muestra("ERROR", memoria != ESP_OK ? "MEMORIA" : !reloj ? "RELOJ" : "LECTOR");
+        interfaz_muestra("ERROR", memoria != ESP_OK ? "MEMORIA" : !reloj ? "RELOJ" : "LECTOR", NULL);
         return;
     }
     while (true) {

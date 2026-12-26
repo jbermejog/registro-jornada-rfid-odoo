@@ -60,6 +60,7 @@ static uint8_t identificador[IDENTIFICADOR_BYTES];
 static posicion_t base, ultima;
 static copia_t copia;
 static int copia_actual;
+static size_t fichajes_pendientes;
 
 static uint32_t crc(const void *datos, size_t longitud)
 {
@@ -212,6 +213,11 @@ static esp_err_t busca(uint64_t secuencia, hueco_t *hueco)
     return ESP_ERR_NOT_FOUND;
 }
 
+static bool es_fichaje(const hueco_t *hueco)
+{
+    return hueco->registro[1] == CLASE_FICHAJE;
+}
+
 static esp_err_t recupera_cadena(void)
 {
     uint64_t maxima = base.secuencia;
@@ -219,6 +225,7 @@ static esp_err_t recupera_cadena(void)
         maxima = sectores[i].maxima > maxima ? sectores[i].maxima : maxima;
     }
     ultima = base;
+    fichajes_pendientes = 0;
     while (ultima.secuencia < maxima) {
         hueco_t hueco;
         uint8_t hash[HASH_BYTES];
@@ -234,6 +241,7 @@ static esp_err_t recupera_cadena(void)
         }
         ultima.secuencia++;
         memcpy(ultima.hash, hash, HASH_BYTES);
+        fichajes_pendientes += es_fichaje(&hueco);
     }
     return ESP_OK;
 }
@@ -323,6 +331,7 @@ static esp_err_t anade(clase_t clase, int64_t hora, const uint8_t *tarjeta, uint
     if (resultado == ESP_OK) {
         sector->maxima = ++ultima.secuencia;
         memcpy(ultima.hash, hueco.hash, HASH_BYTES);
+        fichajes_pendientes += clase == CLASE_FICHAJE;
     }
     return resultado;
 }
@@ -341,6 +350,11 @@ esp_err_t almacen_anade(clase_t clase, int64_t hora, const uint8_t *tarjeta, uin
 size_t almacen_pendientes(void)
 {
     return ultima.secuencia - base.secuencia;
+}
+
+size_t almacen_fichajes_pendientes(void)
+{
+    return fichajes_pendientes;
 }
 
 size_t almacen_capacidad(void)
@@ -364,6 +378,22 @@ esp_err_t almacen_lee(uint64_t secuencia, uint8_t registro[REGISTRO_BYTES], uint
         memcpy(hash, hueco.hash, HASH_BYTES);
     }
     return resultado;
+}
+
+/** Un acuse puede cubrir solo una parte de lo pendiente. */
+static esp_err_t cuenta_fichajes(void)
+{
+    size_t numero = 0;
+    for (uint64_t secuencia = base.secuencia + 1; secuencia <= ultima.secuencia; secuencia++) {
+        hueco_t hueco;
+        esp_err_t resultado = busca(secuencia, &hueco);
+        if (resultado != ESP_OK) {
+            return resultado;
+        }
+        numero += es_fichaje(&hueco);
+    }
+    fichajes_pendientes = numero;
+    return ESP_OK;
 }
 
 static esp_err_t guarda_acuse(const uint8_t firmado[ACUSE_FIRMADO_BYTES])
@@ -392,7 +422,8 @@ static esp_err_t guarda_acuse(const uint8_t firmado[ACUSE_FIRMADO_BYTES])
     copia_actual = destino;
     base.secuencia = acuse.ultima;
     memcpy(base.hash, acuse.hash_final, HASH_BYTES);
-    return borra_acusados();
+    resultado = cuenta_fichajes();
+    return resultado == ESP_OK ? borra_acusados() : resultado;
 }
 
 esp_err_t almacen_guarda_acuse(const uint8_t acuse[ACUSE_FIRMADO_BYTES])

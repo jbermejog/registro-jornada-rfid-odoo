@@ -38,6 +38,9 @@ esp_err_t almacen_anade(clase_t clase, int64_t hora, const uint8_t *tarjeta, uin
 /** Cuenta los registros sin acusar. */
 size_t almacen_pendientes(void);
 
+/** Cuenta los fichajes sin acusar, sin las incidencias técnicas. */
+size_t almacen_fichajes_pendientes(void);
+
 /** Devuelve el número máximo de registros pendientes. */
 size_t almacen_capacidad(void);
 

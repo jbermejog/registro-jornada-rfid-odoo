@@ -146,6 +146,29 @@ static void test_rf05_borra_solo_lo_acusado(void)
     TEST_ASSERT_EQUAL_UINT32(40, almacen_base().secuencia);
 }
 
+static void comprueba_pendientes(int registros, int fichajes)
+{
+    TEST_ASSERT_EQUAL(registros, almacen_pendientes());
+    TEST_ASSERT_EQUAL(fichajes, almacen_fichajes_pendientes());
+}
+
+static void test_rf10_cuenta_solo_fichajes(void)
+{
+    vacia();
+    comprueba_pendientes(0, 0);
+    anade(3);
+    TEST_ASSERT_EQUAL(ESP_OK, almacen_anade(CLASE_INCIDENCIA, HORA_MINIMA + 3, NULL, INCIDENCIA_REINICIO));
+    comprueba_pendientes(4, 3);
+    TEST_ASSERT_EQUAL(ESP_OK, arranca());
+    comprueba_pendientes(4, 3);
+    acusa(2);
+    comprueba_pendientes(2, 1);
+    TEST_ASSERT_EQUAL(ESP_OK, arranca());
+    comprueba_pendientes(2, 1);
+    acusa(4);
+    comprueba_pendientes(0, 0);
+}
+
 static void test_rf05_acuse_a_medio_escribir(void)
 {
     const esp_partition_t *acuses = particion(0x41);
@@ -224,6 +247,7 @@ void pruebas_almacen(void)
     RUN_TEST(test_rf02_sector_a_medio_abrir);
     RUN_TEST(test_rnf04_detecta_registro_perdido);
     RUN_TEST(test_rf05_borra_solo_lo_acusado);
+    RUN_TEST(test_rf10_cuenta_solo_fichajes);
     RUN_TEST(test_rf05_acuse_a_medio_escribir);
     RUN_TEST(test_rf02_llena_y_da_la_vuelta);
     RUN_TEST(test_rnf04_reparte_el_desgaste);

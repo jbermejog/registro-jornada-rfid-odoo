@@ -218,9 +218,10 @@ static int orden_estado(int numero, char **valores)
         identidad(publica);
     }
     esp_err_t reloj = reloj_lee(&hora);
-    printf("completa %d\nreloj %s\nhora %lld\npendientes %zu\nacusada %llu\narranques %lu\nsincronizacion %s\n",
+    printf("completa %d\nreloj %s\nhora %lld\npendientes %zu\nfichajes %zu\n"
+           "acusada %llu\narranques %lu\nsincronizacion %s\n",
            configuracion_completa(), esp_err_to_name(reloj), hora, almacen_pendientes(),
-           almacen_base().secuencia, configuracion_arranques(), sincroniza_ultimo());
+           almacen_fichajes_pendientes(), almacen_base().secuencia, configuracion_arranques(), sincroniza_ultimo());
     return responde(ESP_OK);
 }
 

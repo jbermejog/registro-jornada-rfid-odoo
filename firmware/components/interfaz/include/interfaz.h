@@ -15,8 +15,12 @@
 /** Crea el bus I2C y prepara la pantalla y el botón. El bus se crea aunque falle la pantalla. */
 esp_err_t interfaz_inicia(i2c_master_bus_handle_t *bus);
 
-/** Muestra hasta dos líneas de diez caracteres (mayúsculas sin tilde, cifras y signos). */
-void interfaz_muestra(const char *primera, const char *segunda);
+/**
+ * Muestra hasta tres líneas de diez caracteres (mayúsculas sin tilde, cifras y signos).
+ *
+ * La tercera puede ser NULL, y no cabe en la pantalla de 128 x 32.
+ */
+void interfaz_muestra(const char *primera, const char *segunda, const char *tercera);
 
 /** Apaga la pantalla. */
 void interfaz_apaga(void);
