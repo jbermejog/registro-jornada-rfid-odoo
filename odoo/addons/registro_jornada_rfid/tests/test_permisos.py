@@ -11,7 +11,7 @@ from odoo.tests import new_test_user, tagged
 from odoo.tools import mute_logger
 
 from .. import protocolo
-from .comun import UID, Caso
+from .comun import CLAVE_SEUDONIMO, UID, Caso
 
 
 @tagged('post_install', '-at_install')
@@ -128,3 +128,13 @@ class TestPermisos(Caso):
         self.tarjeta.with_user(self.gestor).fin = '2026-03-01'
         self.env.flush_all()
         self.assertTrue(Tarjeta.create({**vals, 'inicio': '2026-03-01'}))
+
+    def test_rf12_el_gestor_recupera_fichajes(self):
+        uid = bytes.fromhex('04112233445566')
+        self.simulado.ficha(self.ahora - 3600, tarjeta=protocolo.seudonimo(CLAVE_SEUDONIMO, uid))
+        self.envia()
+        incidencia = self.Incidencia.search([('dispositivo_id', '=', self.dispositivo.id)])
+        self.env['registro.jornada.tarjeta'].with_user(self.gestor).create(
+            {'uid': uid.hex(), 'employee_id': self.empleado.id, 'inicio': '2026-01-01'})
+        self.assertEqual(len(self.asistencias()), 1)
+        self.assertEqual((incidencia.estado, incidencia.responsable_id), ('resuelta', self.gestor))

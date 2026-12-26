@@ -4,9 +4,16 @@
 # Copyright (C) 2026 José Javier Bermejo González
 # SPDX-License-Identifier: LGPL-3.0-or-later
 
+from datetime import timedelta
+
+from odoo.exceptions import ValidationError
 from odoo.tests import tagged
 
-from .comun import Caso
+from .. import protocolo
+from ..campos import a_fecha
+from .comun import CLAVE_SEUDONIMO, Caso
+
+OTRO_UID = bytes.fromhex('04112233445566')
 
 
 @tagged('post_install', '-at_install')
@@ -121,3 +128,85 @@ class TestAsistencia(Caso):
         self.assertEqual(self.envia()[0], 200)
         self.assertFalse(self.asistencias())
         self.assertEqual(self.motivos(), ['tarjeta'])
+
+    def ficha_sin_asignar(self, *fichajes):
+        """Ficha con una tarjeta que nadie tiene asignada y sincroniza."""
+        for horas, tipo in fichajes:
+            self.simulado.ficha(
+                self.ahora - round(horas * 3600), tipo=tipo,
+                tarjeta=protocolo.seudonimo(CLAVE_SEUDONIMO, OTRO_UID))
+        self.assertEqual(self.envia()[0], 200)
+
+    def asigna(self, horas, empleado=None, **vals):
+        """Asigna esa tarjeta desde hace unas horas."""
+        tarjeta = self.env['registro.jornada.tarjeta'].create({
+            'uid': OTRO_UID.hex(), 'employee_id': (empleado or self.empleado).id,
+            'inicio': a_fecha(self.ahora - round(horas * 3600)), **vals})
+        self.env.flush_all()
+        return tarjeta
+
+    def anula(self, tarjeta):
+        """Cierra la vigencia en el momento en que empezó."""
+        tarjeta.fin = tarjeta.inicio
+        self.env.flush_all()
+
+    def abiertas(self):
+        """Devuelve los motivos de las incidencias sin resolver del dispositivo."""
+        return self.Incidencia.search([
+            ('dispositivo_id', '=', self.dispositivo.id), ('estado', '=', 'abierta')]).mapped('motivo')
+
+    def test_rf12_asignada_tarde(self):
+        self.ficha_sin_asignar((9, 1), (1, 2))
+        self.assertEqual(self.abiertas(), ['tarjeta'] * 2)
+        self.asigna(10)
+        self.assertEqual(self.duraciones(), [8])
+        self.assertFalse(self.abiertas())
+        incidencias = self.Incidencia.search([('dispositivo_id', '=', self.dispositivo.id)])
+        self.assertEqual(len(incidencias), 2)
+        self.assertEqual(set(incidencias.mapped('resolucion')), {'Tarjeta asignada a Persona de ensayo'})
+
+    def test_rf12_asignada_despues_de_los_fichajes(self):
+        self.ficha_sin_asignar((9, 1), (1, 2))
+        self.asigna(0.5)
+        self.assertFalse(self.asistencias())
+        self.assertEqual(self.abiertas(), ['tarjeta'] * 2)
+
+    def test_rf12_asignada_a_media_jornada(self):
+        self.ficha_sin_asignar((9, 1))
+        tarjeta = self.asigna(7)
+        self.ficha_sin_asignar((1, 2))
+        self.assertFalse(self.asistencias())
+        self.assertEqual(sorted(self.abiertas()), ['asistencia', 'tarjeta'])
+        self.anula(tarjeta)
+        self.asigna(10)
+        self.assertEqual(self.duraciones(), [8])
+        self.assertFalse(self.abiertas())
+
+    def test_rf12_reasignar_no_duplica(self):
+        self.ficha_sin_asignar((9, 1), (1, 2))
+        for _ in range(3):
+            tarjeta = self.asigna(10)
+            self.assertEqual(self.duraciones(), [8])
+            self.assertFalse(self.abiertas())
+            self.anula(tarjeta)
+
+    def test_rf12_vigencia_solapada(self):
+        otra = self.env['hr.employee'].create({'name': 'Otra persona'})
+
+        def hace(horas):
+            return a_fecha(self.ahora) - timedelta(hours=horas)
+
+        self.asigna(100, fin=hace(50))
+        for horas, vals in ((80, {}), (120, {}), (120, {'fin': hace(90)}), (80, {'fin': hace(60)})):
+            with self.assertRaises(ValidationError), self.env.cr.savepoint():
+                self.asigna(horas, otra, **vals)
+        self.asigna(120, otra, fin=hace(100))
+        self.asigna(80, fin=hace(60))
+        self.asigna(50, otra)
+
+    def test_rf12_vigencia_anulada_no_solapa(self):
+        otra = self.env['hr.employee'].create({'name': 'Otra persona'})
+        self.ficha_sin_asignar((9, 1), (1, 2))
+        self.anula(self.asigna(0.5, otra))
+        self.asigna(10)
+        self.assertEqual(self.duraciones(), [8])
