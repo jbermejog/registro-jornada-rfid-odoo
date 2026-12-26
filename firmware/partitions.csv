@@ -5,6 +5,8 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
 nvs,      data, nvs,  ,        64K,
 phy_init, data, phy,  ,        4K,
-factory,  app,  factory, ,     3M,
+otadata,  data, ota,  ,        8K,
+ota_0,    app,  ota_0, ,       3M,
+ota_1,    app,  ota_1, ,       3M,
 fichajes, data, 0x40, ,        1M,   encrypted
 acuses,   data, 0x41, ,        8K,   encrypted
