@@ -48,6 +48,8 @@ idf.py build
 idf.py -p PUERTO flash monitor
 ```
 
+La flash tiene dos espacios de 3 MB para el programa, `ota_0` y `ota_1`, y arranca el primero. La descarga de actualizaciones llega en la tercera fase. Si la placa se grabó con la tabla de particiones anterior, ejecuta `idf.py erase-flash` y repite el alta, porque los fichajes cambian de sitio.
+
 ## Alta
 
 En la consola del puerto UART, en este orden. Los valores binarios van en hexadecimal y minúsculas.
@@ -65,7 +67,7 @@ carga clave_red CLAVE
 hora SEGUNDOS_UTC
 ```
 
-`alta` genera la clave con la fuente de entropía interna del chip encendida, porque la radio está apagada y [ESP-IDF](https://docs.espressif.com/projects/esp-idf/en/v6.1.1/esp32s3/api-reference/system/random.html) solo garantiza números aleatorios con una de las dos. Muestra el identificador, la clave pública y la huella que se registran en Odoo. El AID va en el orden en que viaja a la tarjeta, con el byte menos significativo primero. `estado`, `sincroniza` y `exporta` sirven para el mantenimiento, y `baja` borra la identidad si no queda nada pendiente.
+`alta` genera la clave con la fuente de entropía interna del chip encendida, porque la radio está apagada y [ESP-IDF](https://docs.espressif.com/projects/esp-idf/en/v6.1.1/esp32s3/api-reference/system/random.html) solo garantiza números aleatorios con una de las dos. Muestra el identificador, la clave pública y la huella que se registran en Odoo. El AID va en el orden en que viaja a la tarjeta, con el byte menos significativo primero. `estado`, que separa los registros pendientes de los fichajes, `sincroniza` y `exporta` sirven para el mantenimiento, y `baja` borra la identidad si no queda nada pendiente.
 
 Hasta el primer acuse verificado se puede corregir cualquier dato. Después, `carga` solo admite `red` y `clave_red`, y lo demás responde `ESP_ERR_NOT_ALLOWED`. Para cambiar las claves, la aplicación, la CA o la URL hay que sincronizar lo pendiente, ejecutar `baja` y repetir el alta.
 
@@ -83,9 +85,11 @@ La clave maestra de la tarjeta sigue siendo la de fábrica: quien la tenga en la
 
 ## Uso
 
-El botón abre el fichaje y alterna entre entrada y salida. Después se acerca la tarjeta. «CORRECTO» solo aparece cuando el registro está escrito y releído.
+El botón abre el fichaje y alterna entre entrada y salida. La pantalla muestra también los fichajes pendientes de enviar, `PEND 12`, o `ERROR SINC` si falló la sincronización. Para consultarlos basta con pulsar y esperar 10 s sin acercar la tarjeta. En la pantalla de 128 x 32 solo aparecen después de fichar. Después se acerca la tarjeta. «CORRECTO» solo aparece cuando el registro está escrito y releído.
 
 El dispositivo busca la red cada 5 min mientras hay registros pendientes. El intervalo, de 1 a 60 min, se cambia en `idf.py menuconfig`, «Sincronización». Si la red aparece y la entrega falla, la repite una vez a los 30 s. Al enchufar el cargador, si está montado el divisor, busca en el momento.
+
+Envía lotes de hasta 250 registros, `SINCRONIZA_LOTE_MAXIMO` en el mismo menú, y como mucho cuatro por sesión. El resto sale en el ciclo siguiente.
 
 La búsqueda es pasiva, para no difundir la MAC ni el nombre de la red fuera de la empresa. **La red no puede tener el nombre oculto.** Después de entregar el lote, contrasta la hora con `ntp.roa.es`, que necesita DNS y salida por UDP 123.
 

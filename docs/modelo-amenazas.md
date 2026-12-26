@@ -44,7 +44,7 @@ Estados: **M2** se mitiga en la fase 2, **M3** se mitiga en la fase 3, **R** rie
 | AM-02 | Un servidor falso recoge los fichajes y provoca su borrado | E | CA fijada en el dispositivo y acuse firmado | RNF-06, RF-07 | M2 |
 | AM-03 | Se ficha con una tarjeta clonada | T | Autenticación criptográfica de la tarjeta | RF-12 | M2 |
 | AM-04 | Una persona ficha con la tarjeta de otra | T | Sin control técnico. La biometría lo evitaría, pero se descarta por protección de datos. Queda el control del encargado | RNF-17 | R |
-| AM-05 | La empresa da de alta una clave pública que no es la del dispositivo | A | Huella visible en pantalla y acta de alta firmada con la representación de los trabajadores | RF-11 | R |
+| AM-05 | La empresa da de alta una clave pública que no es la del dispositivo | A | Huella visible en la consola serie y acta de alta firmada con la representación de los trabajadores | RF-11 | R |
 
 ### Manipulación
 
@@ -52,7 +52,7 @@ Estados: **M2** se mitiga en la fase 2, **M3** se mitiga en la fase 3, **R** rie
 |---|---|---|---|---|---|
 | AM-06 | Se altera el lote en tránsito | E | Firma del cierre y cadena. No se acusa lo que no coincide | RF-03, RF-07 | M2 |
 | AM-07 | Se reescribe la cadena en la flash antes de firmar | L, A | Cifrado de flash y arranque seguro | RNF-05, RNF-09 | M3 |
-| AM-08 | Se modifican registros en PostgreSQL | A | La firma guardada permite comprobarlos con la clave pública | RF-03, RF-08 | M2 |
+| AM-08 | Se modifican registros en PostgreSQL | A | La firma guardada permite comprobarlos con la clave pública del acta de alta y un [verificador](../banco-pruebas/verificador/README.md) que no depende de Odoo | RF-03, RF-08 | M2 |
 | AM-09 | Se restaura una copia antigua de Odoo | A | El lote incluye el último acuse del servidor | RF-04, RF-08 | M2 |
 | AM-10 | El servidor desplaza el reloj en pasos pequeños y repetidos | A | Límite de 120 s por ajuste y de 120 s acumulados en 30 días (apartado 4), y contraste con NTP cuando hay salida a Internet | RF-09 | M2 |
 | AM-11 | Se manipula el RTC o su pila | L, T | Incidencia en Odoo si el reloj se para, se cambia o retrocede, contador de arranques y desfase medido. No se impide, se detecta | RF-09 | R |

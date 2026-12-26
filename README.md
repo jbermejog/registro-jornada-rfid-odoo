@@ -8,7 +8,7 @@
 
 Sistema de registro de jornada para sectores sin centro de trabajo fijo (construcción, limpieza de instalaciones, mantenimiento). Un dispositivo portátil de empresa registra los fichajes sin conexión y los entrega más tarde a Odoo con integridad verificable.
 
-- **Dispositivo.** ESP32-S3 con lector NFC y reloj de tiempo real. Lee tarjetas MIFARE DESFire EV3 con autenticación criptográfica (NTAG 424 DNA queda como contingencia) y guarda cada fichaje cifrado, con la hora del reloj interno, un número de secuencia y un hash que lo encadena con el anterior.
+- **Dispositivo.** ESP32-S3 con lector NFC y reloj de tiempo real. Lee tarjetas MIFARE DESFire EV3 con autenticación criptográfica (NTAG 424 DNA queda como contingencia) y guarda cada fichaje con la hora del reloj interno, un número de secuencia y un hash que lo encadena con el anterior. La memoria se cifra (RNF-05) con el cifrado de flash del ESP32-S3, que ya está implementado y probado en el emulador y se activa en la placa en la fase 3.
 - **Sincronización diferida.** Cuando el dispositivo vuelve a las instalaciones y detecta la red de la empresa, envía el lote firmado con ECDSA P-256 sobre TLS 1.3. Solo borra los fichajes tras un acuse firmado por el servidor.
 - **Módulo de Odoo.** Funciona sobre Odoo Community 20. Verifica la firma, la secuencia y el encadenado, descarta los duplicados y crea las asistencias en `hr_attendance`. Los lotes que no enlazan quedan en cuarentena.
 
@@ -30,12 +30,12 @@ En desarrollo. El calendario sigue las tres entregas del TFG:
 |---|---|
 | `firmware/` | Firmware del dispositivo, en C sobre ESP-IDF |
 | `odoo/` | Módulo de Odoo en Python |
-| `banco-pruebas/` | Modelo del protocolo y banco de pruebas de fiabilidad e integridad |
+| `banco-pruebas/` | Modelo del protocolo, verificador independiente de los registros y banco de pruebas de fiabilidad e integridad |
 | `docs/` | [Protocolo](docs/protocolo.md), [modelo de amenazas](docs/modelo-amenazas.md), [evaluación de impacto](docs/eipd.md) y cabeceras de los ficheros fuente |
 
 ## Aviso
 
-Hasta completar la fase 3, la memoria del dispositivo no está cifrada. Usa solo claves, tarjetas y datos de ensayo.
+Hasta completar la fase 3, el cifrado de la memoria no está activado en la placa, porque exige grabar eFuses de forma irreversible. Usa solo claves, tarjetas y datos de ensayo.
 
 ## Desarrollo seguro
 

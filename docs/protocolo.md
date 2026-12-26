@@ -23,7 +23,7 @@ El protocolo lleva los fichajes desde el dispositivo hasta Odoo aunque pasen hor
 | Pública del servidor y certificado de la CA | Dispositivo, cargados en el alta | Verificar acuses y autenticar TLS |
 | Seudonimización, 32 bytes aleatorios | Dispositivo y Odoo | Ocultar el identificador de la tarjeta (RNF-07) |
 
-La clave del servidor queda fuera de la base de datos para que no viaje en sus copias de seguridad. En el alta, la pantalla muestra la huella de la clave pública del dispositivo y el administrador la compara con la que registra Odoo.
+La clave del servidor queda fuera de la base de datos para que no viaje en sus copias de seguridad. En el alta, la consola serie muestra la huella de la clave pública del dispositivo y el administrador la compara con la que registra Odoo.
 
 **Codificación.** La clave pública ocupa 65 bytes, `0x04 || X || Y`, y quien la recibe comprueba que el punto pertenece a la curva. La firma ECDSA ocupa 64 bytes, `r || s`. El dispositivo firma con ECDSA determinista ([RFC 6979](https://www.rfc-editor.org/rfc/rfc6979)), que no necesita un número aleatorio en cada firma y se verifica igual. El identificador de clave son los 8 primeros bytes de SHA-256 de la clave pública y solo sirve para elegirla. La huella que se compara en el alta es el SHA-256 completo, de 32 bytes.
 
@@ -176,7 +176,7 @@ sequenceDiagram
     participant S as Odoo
     A->>D: Conecta el cable serie en la empresa
     D->>D: Genera su par de claves
-    D-->>A: Identificador, clave pública y huella en pantalla
+    D-->>A: Identificador, clave pública y huella en la consola serie
     A->>S: Registra el dispositivo y compara la huella
     S-->>A: Clave de servidor, CA, seudonimización y red
     A->>D: Carga esos datos y fija la hora
@@ -222,13 +222,17 @@ El servidor aplica las comprobaciones en este orden y se detiene en la primera q
 
 **Registro legal.** Los registros aceptados se guardan en un modelo propio que solo admite inserciones, con dispositivo y secuencia únicos. `hr.attendance` se genera a partir de él. Si alguien corrige una asistencia, el registro original permanece.
 
+**Tarjeta asignada tarde.** Un fichaje hecho con una tarjeta sin asignar se conserva y abre una incidencia. Al asignar la tarjeta con una fecha anterior al fichaje, Odoo recupera los que caen en la vigencia y aún no están en ninguna asistencia, en orden de hora, y cierra su incidencia con el nombre de quien la asignó. Incluye los que Odoo rechazó, porque a una salida pudo faltarle la entrada sin asignar. Si la fecha era errónea, se cierra la vigencia con el fin igual al inicio y se crea otra. No se admite una vigencia que se solape con la de otra persona.
+
 **Salida olvidada.** Si falta la salida de un día, la asistencia queda abierta y Odoo rechaza la entrada siguiente, con su incidencia. Cuando llega la salida de esa segunda jornada, no se usa para cerrar la primera: se une a la entrada rechazada y forma una asistencia completa. La antigua sigue abierta hasta que una persona la corrige.
 
 **Máximo de 16 horas.** Si faltan la salida de un día y la entrada del siguiente, la salida del segundo día no cierra la entrada del primero, porque daría una jornada falsa de 24 o 32 horas. Ninguna salida cierra una entrada de hace más de 16 horas: se abre una incidencia, los dos registros se conservan y una persona lo corrige. Entre dos jornadas median al menos 12 horas (artículo 34.3 del Estatuto de los Trabajadores), así que unir dos por error da más de 16 horas salvo que sumen menos de 4 de trabajo. Las jornadas largas reales, de hasta 16 horas, se registran sin intervención.
 
 **Entrada pulsada por error al salir.** Si la salida llega en los 5 minutos siguientes a la entrada rechazada y la asistencia abierta empezó hace 16 horas o menos, la salida cierra esa asistencia. Con más de 16 horas se aplica la regla anterior. En los dos casos queda la incidencia de la entrada rechazada.
 
-**Borrado a los cuatro años.** Una tarea diaria propone el borrado de los lotes recibidos hace más de cuatro años, salvo los que siguen en cuarentena. Lo aprueba un usuario con un permiso propio y un motivo escrito. Se borran el mensaje, los registros, las incidencias del lote y las asistencias que solo dependen de ellos, y quedan la fecha, el responsable, el motivo y las cantidades. Las posiciones de la cadena se guardan en el dispositivo dado de alta, así que la sincronización continúa.
+**Borrado a los cuatro años.** Una tarea diaria propone el borrado de los lotes recibidos hace más de cuatro años, salvo los que siguen en cuarentena. Lo aprueba un usuario con un permiso propio y un motivo escrito. Se borran el mensaje, los registros, las incidencias del lote y las asistencias que solo dependen de ellos, y quedan la fecha, el responsable, el motivo y las cantidades. Las posiciones de la cadena se guardan en el dispositivo dado de alta, así que la sincronización continúa. Antes de ese plazo, el módulo impide borrar lotes, registros e incidencias. Una asistencia sí se puede borrar, como permite Odoo, pero sus registros originales permanecen.
+
+**Varios dispositivos.** Cada dispositivo sincroniza por su cuenta. Si una persona ficha la entrada en uno y la salida en otro, y la salida llega antes, no hay entrada que cerrar: se abre una incidencia y la asistencia queda abierta cuando llega la entrada. Los dos registros se conservan y la corrección es manual. Es una limitación conocida de esta versión.
 
 ## 6. Casos de corte
 
@@ -249,6 +253,8 @@ El servidor aplica las comprobaciones en este orden y se detiene en la primera q
 
 **Búsqueda.** Mientras hay registros pendientes, el dispositivo busca la red de la empresa cada 5 minutos, valor que se configura al compilar. Si la red aparece y la entrega falla, la repite una sola vez a los 30 s. Con el divisor de 5 V montado, también busca al enchufar el cargador.
 
+**Varios lotes por sesión.** Cada lote lleva como mucho 250 registros, valor que se configura al compilar, para que Odoo responda antes de los 15 s que espera el dispositivo. En una sesión se envían hasta cuatro lotes, cada uno con su reto y su acuse, y lo que quede sale en el ciclo siguiente. El dispositivo envía solo lo que tenía pendiente al empezar. Se detiene ante cualquier fallo y ajusta el reloj una vez, después del último lote.
+
 La búsqueda es **pasiva**: escucha las balizas de los puntos de acceso y no emite nada. Solo transmite cuando ha oído la red de la empresa, y entonces se dirige a ese punto de acceso. Un sondeo activo difundiría la MAC del dispositivo y, si va dirigido, también el nombre de la red, allí donde esté la cuadrilla. A cambio, la red debe anunciar su nombre: con el nombre oculto, el dispositivo no la encuentra. Conviene que ese nombre no identifique a la empresa.
 
 **Hora.** El dispositivo envía su hora dentro del cierre. Odoo calcula la diferencia con la suya y la guarda antes de que el dispositivo corrija nada (RF-09). La corrección tiene un límite de 120 s, para que un servidor manipulado no pueda desplazar la hora a voluntad. La suma de los ajustes de los últimos 30 días tampoco puede superar 120 s, porque muchos ajustes pequeños tendrían el mismo efecto. Al superar cualquiera de los dos límites, el dispositivo no toca el reloj, muestra error y exige ajuste por el puerto serie. Cada corrección queda anotada en la cadena como incidencia técnica.
@@ -260,6 +266,8 @@ La búsqueda es **pasiva**: escucha las balizas de los puntos de acceso y no emi
 | Coincide con la hora firmada por Odoo en 5 s | Con la hora de NTP |
 | No llega en 3 s, o no se resuelve el nombre | Con el desfase del acuse |
 | No coincide | Ninguna. El reloj no se toca y la pantalla muestra error |
+
+La hora de Odoo se cuenta desde que emitió el reto, que es la del cierre más el desfase firmado. Así, lo que tarda en procesar el lote no parece una diferencia con NTP.
 
 NTP viaja sin autenticar, de modo que quien controle la red puede falsificar la respuesta. Por eso nunca decide solo: puede impedir una corrección, pero no mover el reloj más de 5 s respecto a la hora firmada. Los límites de 120 s se aplican en todos los casos. Necesita DNS y salida a Internet por el puerto UDP 123, y se desactiva dejando vacío `SINCRONIZA_NTP_SERVIDOR`.
 
