@@ -204,6 +204,20 @@ class TestAsistencia(Caso):
         self.asigna(80, fin=hace(60))
         self.asigna(50, otra)
 
+    def test_rf12_ampliar_la_vigencia_no_solapa(self):
+        otra = self.env['hr.employee'].create({'name': 'Otra persona'})
+        cerrada = self.asigna(100, fin=a_fecha(self.ahora - 80 * 3600))
+        anulada = self.asigna(55)
+        self.anula(anulada)
+        self.asigna(60, otra, fin=a_fecha(self.ahora - 50 * 3600))
+        for tarjeta, fin in (
+                (cerrada, a_fecha(self.ahora - 59 * 3600)), (cerrada, False),
+                (anulada, a_fecha(self.ahora - 40 * 3600))):
+            with self.subTest(fin=fin), self.assertRaises(ValidationError), self.env.cr.savepoint():
+                tarjeta.fin = fin
+        cerrada.fin = a_fecha(self.ahora - 60 * 3600)
+        self.assertEqual(cerrada.fin, a_fecha(self.ahora - 60 * 3600))
+
     def test_rf12_vigencia_anulada_no_solapa(self):
         otra = self.env['hr.employee'].create({'name': 'Otra persona'})
         self.ficha_sin_asignar((9, 1), (1, 2))

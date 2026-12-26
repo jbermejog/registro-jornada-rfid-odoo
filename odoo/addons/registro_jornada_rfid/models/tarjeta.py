@@ -79,10 +79,12 @@ class Tarjeta(models.Model):
             asistencias._registra(registro)
 
     def write(self, vals):
-        """Solo permite cerrar la vigencia, para no reescribir fichajes pasados."""
+        """Solo permite cambiar el fin de la vigencia, sin solaparla con la de otra persona."""
         if vals.keys() - {'fin'}:
             raise UserError(self.env._('De una tarjeta solo se cambia el fin de su vigencia.'))
-        return super().write(vals)
+        resultado = super().write(vals)
+        self._comprueba_solape()
+        return resultado
 
     def _empleado(self, seudonimo, fecha):
         """Devuelve la persona que tenía la tarjeta en esa fecha."""
