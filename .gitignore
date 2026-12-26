@@ -37,3 +37,6 @@ odoo/secretos/
 
 # Archivos que pueden contener licencias usados como referencia para el desarrollo de Odoo
 *.pdf
+
+# Exportaciones del verificador, con datos de la jornada
+exportacion*.json
