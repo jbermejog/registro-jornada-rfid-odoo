@@ -12,6 +12,7 @@ __pycache__/
 venv/
 .coverage
 htmlcov/
+odoo/cobertura/
 
 # Contenedores y entorno local
 .env

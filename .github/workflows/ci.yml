@@ -50,9 +50,19 @@ jobs:
       - run: >-
           docker compose run --rm odoo odoo -d registro_jornada -i registro_jornada_rfid
           --stop-after-init
-      - run: >-
-          docker compose run --rm odoo odoo -d registro_jornada -u registro_jornada_rfid
-          --test-tags /registro_jornada_rfid --stop-after-init
+      - run: bash cobertura.sh
+      - name: Resumen de la cobertura
+        run: |
+          {
+            echo '### Cobertura del módulo de Odoo (RNF-13)'
+            echo '```'
+            cat cobertura/informe.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cobertura-modulo
+          path: odoo/cobertura/
 
   firmware:
     name: Firmware
