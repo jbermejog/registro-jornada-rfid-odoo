@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   modelo:
-    name: Modelo del protocolo y verificador
+    name: Modelo del protocolo, verificador y deriva
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -31,6 +31,8 @@ jobs:
       - run: uv run --no-project --with cryptography python3 banco_modelo.py
       - run: uv run --no-project --with cryptography python3 -m unittest -v prueba_verificador
         working-directory: banco-pruebas/verificador
+      - run: uv run --no-project --with pyserial python3 -m unittest -v prueba_deriva
+        working-directory: banco-pruebas/deriva
 
   modulo:
     name: Módulo de Odoo

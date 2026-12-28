@@ -1,0 +1,2 @@
+ensayo_id,inicio_id,orden,reloj,firmware,utc,desfase_s,error_total_s,error_serie_s,error_ntp_s,lecturas,temperatura_c,servidor_ntp,puerto_serie,duracion_s,plataforma,resultado
+,,ajuste,DS3231SN-2,,,,,,,,,,,,,
