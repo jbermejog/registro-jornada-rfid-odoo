@@ -1,2 +1,4 @@
 ensayo_id,inicio_id,orden,reloj,firmware,utc,desfase_s,error_total_s,error_serie_s,error_ntp_s,lecturas,temperatura_c,servidor_ntp,puerto_serie,duracion_s,plataforma,resultado
 ,,ajuste,DS3231SN-2,,,,,,,,,,,,,
+,,ajuste,DS3231SN-2,,,,,,,,,,,,,
+6b3af4cc-a733-44f7-b479-34e0989162c9,,inicio,DS3231SN-2,af6bb19,2026-12-28T15:06:59.491970+00:00,-0.017285585,0.020118607,0.008329630,0.011788977,689,21.00,ntp.roa.es,/dev/cu.wchusbserial5D4E3105241,20.010,macOS-27.3-arm64-arm-64bit-Mach-O,PENDIENTE
