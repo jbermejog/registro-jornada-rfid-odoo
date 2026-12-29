@@ -2,7 +2,7 @@
 
 Firmware en C sobre ESP-IDF 6.1.1 para ESP32-S3-WROOM-1 N16R8: autenticación de la tarjeta MIFARE DESFire EV3, registro encadenado en flash, firma ECDSA P-256 del lote y sincronización sobre TLS 1.3. Los formatos y las reglas están en [docs/protocolo.md](../docs/protocolo.md).
 
-**Estado.** Compila y pasa sus pruebas en QEMU. No se ha probado en una placa: faltan por comprobar el lector, el DS3231, la pantalla, el botón y el WiFi, que QEMU no emula.
+**Estado.** Compila y pasa sus pruebas en QEMU. En la placa se han comprobado, el 27 y el 28 de diciembre de 2026 con el commit `af6bb19`, el alta, el fichaje con una DESFire EV3, la sincronización por WiFi, el ajuste del reloj y la recuperación tras cortar la alimentación con el fichaje ya confirmado. Faltan la pantalla de 128 x 64, el consumo, los cortes durante la escritura y la sincronización, los desfases de 90 y 130 s, la sincronización con mala cobertura y el rechazo de un clon de UID y de una MIFARE Classic.
 
 **Aún no protege los secretos guardados.** El arranque seguro, el cifrado de flash y la actualización firmada llegan en la tercera fase, porque grabar los eFuses es irreversible. Hasta entonces, solo claves y tarjetas de ensayo. Las claves de arranque seguro y de cifrado de flash **no se guardan en este repositorio**.
 

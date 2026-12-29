@@ -16,21 +16,25 @@ El diseño prescinde de la biometría y no requiere ningún dispositivo propieda
 
 ## Estado
 
-En desarrollo. El calendario sigue las tres entregas del TFG:
+En desarrollo. Un fichaje real recorre ya el sistema completo, desde la tarjeta hasta la asistencia en Odoo. Se comprobó el 27 y el 28 de diciembre de 2026 con el prototipo y el commit `af6bb19`: 18 registros recibidos, sin huecos ni repeticiones. Lo que falta por probar en la placa está en el [README del firmware](firmware/README.md).
+
+La integración continua ejecuta en cada cambio las pruebas del modelo, del verificador, del módulo y del firmware en el emulador. También publica la cobertura del módulo de Odoo, que es del 96,6 % (728 de 754 sentencias, commit `6c0a98d`), y falla si baja del 80 %. Las pruebas del simulador se ejecutan aparte.
+
+El calendario sigue las tres entregas del TFG:
 
 | Fase | Contenido | Estado |
 |---|---|---|
 | 1 | Requisitos, matriz de trazabilidad y diseño de la arquitectura | Completada |
-| 2 | Protocolo, modelo de amenazas, evaluación de impacto y flujo mínimo de firmware y módulo de Odoo | En curso |
-| 3 | Arranque seguro, cifrado de flash, firma poscuántica, banco de pruebas, prueba de usabilidad y publicación de la versión evaluada | Pendiente |
+| 2 | Protocolo, modelo de amenazas, evaluación de impacto, flujo mínimo de firmware y módulo de Odoo, y primeras medidas en la placa | En curso. Construida, con medidas pendientes |
+| 3 | Arranque seguro, cifrado de flash, actualización firmada, clave por tarjeta, firma poscuántica, rotación de las credenciales de red, exportación para la Inspección de Trabajo, lista de materiales de software, carcasa, banco de pruebas, prueba de usabilidad y publicación de la versión evaluada | Pendiente |
 
 ## Estructura del repositorio
 
 | Carpeta | Contenido |
 |---|---|
 | `firmware/` | Firmware del dispositivo, en C sobre ESP-IDF |
-| `odoo/` | Módulo de Odoo en Python |
-| `banco-pruebas/` | Modelo del protocolo, verificador independiente de los registros y banco de pruebas de fiabilidad e integridad |
+| `odoo/` | Módulo de Odoo en Python y su despliegue con Docker Compose |
+| `banco-pruebas/` | Modelo del protocolo, simulador del dispositivo, verificador independiente de los registros, ensayo de deriva del reloj y banco de pruebas de fiabilidad e integridad |
 | `docs/` | [Protocolo](docs/protocolo.md), [modelo de amenazas](docs/modelo-amenazas.md), [evaluación de impacto](docs/eipd.md) y cabeceras de los ficheros fuente |
 
 ## Aviso
@@ -49,10 +53,17 @@ Cualquier componente de terceros que se incorpore se indicará en este fichero c
 
 ## Componentes de terceros
 
+Ninguno se incluye en el repositorio. Se descargan al compilar, al desplegar o al ejecutar las pruebas.
+
 | Componente | Uso | Licencia |
 |---|---|---|
-| [cryptography](https://github.com/pyca/cryptography) | Dependencia del modelo del protocolo. No se incluye en el repositorio | Apache-2.0 o BSD-3-Clause |
-| [ESP-IDF](https://github.com/espressif/esp-idf) 6.1.1 | Sistema base del firmware, con FreeRTOS, lwIP y Mbed TLS. No se incluye en el repositorio | Apache-2.0 y las de cada componente |
-| [jef-sure/pn532](https://components.espressif.com/components/jef-sure/pn532) 0.8.2 | Controlador del lector PN532. Lo descarga ESP-IDF al compilar | MIT |
+| [cryptography](https://github.com/pyca/cryptography) | Firmas y claves en el modelo, el simulador, el verificador y las pruebas. El módulo usa la que trae la imagen de Odoo | Apache-2.0 o BSD-3-Clause |
+| [pyserial](https://github.com/pyserial/pyserial) | Consola serie en el ensayo de deriva | BSD-3-Clause |
+| [coverage](https://github.com/coveragepy/coveragepy) 7.18.1 | Cobertura de las pruebas del módulo | Apache-2.0 |
+| [ESP-IDF](https://github.com/espressif/esp-idf) 6.1.1 | Sistema base del firmware, con FreeRTOS, lwIP y Mbed TLS | Apache-2.0 y las de cada componente |
+| [jef-sure/pn532](https://components.espressif.com/components/jef-sure/pn532) 0.8.2 | Controlador del lector PN532 | MIT |
+| [Odoo Community](https://github.com/odoo/odoo) 20, imagen `20.0-20261215` | Servidor en el que se instala el módulo | LGPL-3.0 |
+| [PostgreSQL](https://www.postgresql.org/) 16.16 | Base de datos | PostgreSQL License |
+| [nginx](https://nginx.org/) 1.31.11 | Entrada HTTPS y límite de peticiones | BSD-2-Clause |
 
 
