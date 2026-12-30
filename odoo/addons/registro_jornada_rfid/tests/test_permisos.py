@@ -24,6 +24,7 @@ class TestPermisos(Caso):
         prefijo = 'registro_jornada_rfid.grupo_'
         cls.gestor = new_test_user(cls.env, 'gestor', groups=prefijo + 'dispositivos')
         cls.responsable = new_test_user(cls.env, 'responsable', groups=prefijo + 'cuarentena')
+        cls.aprobador = new_test_user(cls.env, 'aprobador', groups=prefijo + 'borrado')
         cls.administrador = new_test_user(cls.env, 'administrador', groups='base.group_system')
 
     def cuarentena(self):
@@ -88,16 +89,37 @@ class TestPermisos(Caso):
         self.simulado.ficha(self.ahora)
         self.assertEqual(self.estado(self.envia()[1]), protocolo.ACEPTADO)
 
-    def test_rf08_incidencia_suelta(self):
+    def incidencia_suelta(self):
+        """Deja abierta la incidencia de una salida sin entrada, en un lote aceptado."""
         self.simulado.ficha(self.ahora - 60, tipo=2)
         self.envia()
-        incidencia = self.Incidencia.search([('dispositivo_id', '=', self.dispositivo.id)])
+        return self.Incidencia.search([('dispositivo_id', '=', self.dispositivo.id)])
+
+    def test_rf08_incidencia_suelta(self):
+        incidencia = self.incidencia_suelta()
         asistente = self.env['registro.jornada.resolucion'].with_user(self.responsable).create(
             {'incidencia_id': incidencia.id, 'motivo': 'Olvidó la entrada'})
         asistente.action_resuelve()
         self.assertEqual((incidencia.estado, incidencia.responsable_id), ('resuelta', self.responsable))
         with self.assertRaises(UserError):
             incidencia.write({'resolucion': 'otra'})
+
+    def test_rf08_incidencia_suelta_exige_permiso_y_motivo(self):
+        incidencia = self.incidencia_suelta()
+        for usuario, motivo, error in (
+                (self.aprobador, 'Olvidó la entrada', AccessError), (self.responsable, '   ', UserError)):
+            with self.subTest(usuario=usuario.login):
+                asistente = self.env['registro.jornada.resolucion'].with_user(usuario).create(
+                    {'incidencia_id': incidencia.id, 'motivo': motivo})
+                with self.assertRaises(error):
+                    asistente.action_resuelve()
+                self.assertEqual(incidencia.estado, 'abierta')
+
+    def test_rf08_incidencia_no_se_borra(self):
+        incidencia = self.incidencia_suelta()
+        with self.assertRaises(UserError):
+            incidencia.unlink()
+        self.assertTrue(incidencia.exists())
 
     def test_rf11_alta(self):
         nuevo = type(self.simulado)()

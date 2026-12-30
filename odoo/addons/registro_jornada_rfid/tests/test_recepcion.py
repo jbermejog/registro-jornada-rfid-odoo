@@ -266,3 +266,12 @@ class TestRecepcion(Caso):
         cuerpo = self.simulado.lote(self.reto(), self.ahora)
         for malo in (b'', cuerpo[:100], b'OTRO' + cuerpo[4:], cuerpo[:200]):
             self.assertEqual(self.Lote._recibe(malo, self.ahora), (400, b''))
+
+    def test_rf03_lote_firmado_incompleto(self):
+        self.simulado.ficha(self.ahora - 60)
+        cuerpo = self.simulado.lote(self.reto(), self.ahora)[:-1]
+        self.assertEqual(self.Lote._recibe(cuerpo, self.ahora), (422, b''))
+        self.assertEqual(self.motivos(), ['mensaje'])
+        lote = self.Lote.search([('dispositivo_id', '=', self.dispositivo.id)])
+        self.assertEqual((lote.resultado, lote.mensaje.content), ('rechazado', cuerpo))
+        self.assertFalse(lote.acuse)
