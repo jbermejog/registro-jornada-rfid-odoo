@@ -129,7 +129,7 @@ class Placa:
             time.sleep(0.02)
         self.proceso.stdin.write(b"\n")
         self.proceso.stdin.flush()
-        return self.espera(r"(HECHO|ESP_ERR\w*|ESP_FAIL)\r?\n")
+        return self.espera(r"(?m)^(HECHO|ESP_ERR\w*|ESP_FAIL)\r?\n")
 
     def estado(self):
         """Devuelve los campos de la orden estado."""
