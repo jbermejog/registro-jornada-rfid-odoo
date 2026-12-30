@@ -13,6 +13,7 @@
 #include "esp_rom_crc.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "freertos/task.h"
 
 #define SECTOR 4096
 #define CABECERA 64
@@ -422,6 +423,10 @@ static esp_err_t guarda_acuse(const uint8_t firmado[ACUSE_FIRMADO_BYTES])
     copia_actual = destino;
     base.secuencia = acuse.ultima;
     memcpy(base.hash, acuse.hash_final, HASH_BYTES);
+
+    /* PRUEBA DE CORTE, punto 8 de la Tabla 7. */
+    printf("CORTA AHORA (punto 8)\n");
+    vTaskDelay(pdMS_TO_TICKS(8000));
     resultado = cuenta_fichajes();
     return resultado == ESP_OK ? borra_acusados() : resultado;
 }
