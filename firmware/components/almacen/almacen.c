@@ -328,7 +328,16 @@ static esp_err_t anade(clase_t clase, int64_t hora, const uint8_t *tarjeta, uint
     hueco.crc = crc(&hueco, REGISTRO_BYTES + HASH_BYTES);
     sector_t *sector = &sectores[sector_actual];
     int indice = sector->usados++;
-    resultado = escribe(fichajes, posicion_hueco(sector_actual, indice), &hueco, sizeof hueco);
+    /*resultado = escribe(fichajes, posicion_hueco(sector_actual, indice), &hueco, sizeof hueco);*/
+    size_t pos = posicion_hueco(sector_actual, indice);
+    /* PRUEBA DE CORTE, punto 1 de la Tabla 7: escribe el hueco sin el CRC,
+       avisa y espera; si no se corta, lo completa. */
+    esp_partition_write(fichajes, pos, &hueco, offsetof(hueco_t, crc));
+    printf("CORTA AHORA (punto 1)\n");
+    vTaskDelay(pdMS_TO_TICKS(8000));
+    resultado = escribe(fichajes, pos, &hueco, sizeof hueco);
+
+
     if (resultado == ESP_OK) {
         sector->maxima = ++ultima.secuencia;
         memcpy(ultima.hash, hueco.hash, HASH_BYTES);
@@ -423,10 +432,6 @@ static esp_err_t guarda_acuse(const uint8_t firmado[ACUSE_FIRMADO_BYTES])
     copia_actual = destino;
     base.secuencia = acuse.ultima;
     memcpy(base.hash, acuse.hash_final, HASH_BYTES);
-
-    /* PRUEBA DE CORTE, punto 8 de la Tabla 7. */
-    printf("CORTA AHORA (punto 8)\n");
-    vTaskDelay(pdMS_TO_TICKS(8000));
     resultado = cuenta_fichajes();
     return resultado == ESP_OK ? borra_acusados() : resultado;
 }
