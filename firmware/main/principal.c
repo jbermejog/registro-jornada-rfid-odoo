@@ -103,6 +103,10 @@ static void ficha(void)
     bool lleno = almacen_pendientes() * 100 >= almacen_capacidad() * LLENO_PORCENTAJE;
     snprintf(pendientes, sizeof pendientes, "%s%zu", lleno ? "LLENO " : "PEND ",
              almacen_fichajes_pendientes());
+    /* PRUEBA DE CORTE, punto 2 de la Tabla 7. */
+    interfaz_muestra("CORTA", "AHORA", NULL);
+    vTaskDelay(pdMS_TO_TICKS(8000));
+
     avisa("CORRECTO", hay_error ? "ERROR SINC" : pendientes);
 }
 
