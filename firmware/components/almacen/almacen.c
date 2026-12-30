@@ -13,7 +13,6 @@
 #include "esp_rom_crc.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
-#include "freertos/task.h"
 
 #define SECTOR 4096
 #define CABECERA 64
@@ -328,16 +327,7 @@ static esp_err_t anade(clase_t clase, int64_t hora, const uint8_t *tarjeta, uint
     hueco.crc = crc(&hueco, REGISTRO_BYTES + HASH_BYTES);
     sector_t *sector = &sectores[sector_actual];
     int indice = sector->usados++;
-    /*resultado = escribe(fichajes, posicion_hueco(sector_actual, indice), &hueco, sizeof hueco);*/
-    size_t pos = posicion_hueco(sector_actual, indice);
-    /* PRUEBA DE CORTE, punto 1 de la Tabla 7: escribe el hueco sin el CRC,
-       avisa y espera; si no se corta, lo completa. */
-    esp_partition_write(fichajes, pos, &hueco, offsetof(hueco_t, crc));
-    printf("CORTA AHORA (punto 1)\n");
-    vTaskDelay(pdMS_TO_TICKS(8000));
-    resultado = escribe(fichajes, pos, &hueco, sizeof hueco);
-
-
+    resultado = escribe(fichajes, posicion_hueco(sector_actual, indice), &hueco, sizeof hueco);
     if (resultado == ESP_OK) {
         sector->maxima = ++ultima.secuencia;
         memcpy(ultima.hash, hueco.hash, HASH_BYTES);

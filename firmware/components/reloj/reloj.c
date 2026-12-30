@@ -15,6 +15,9 @@
 #include "configuracion.h"
 #include "ds3231.h"
 #include "sdkconfig.h"
+#include <stdio.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 #define VENTANA (30 * 86400LL)
 #define NADA 0
@@ -75,10 +78,18 @@ static esp_err_t cambia(int64_t hora, uint8_t incidencia)
     const uint8_t nada = NADA;
     esp_err_t resultado = configuracion_escribe("anotar", &incidencia, 1);
     if (resultado == ESP_OK) {
+        /* PRUEBA DE CORTE, punto 10 de la Tabla 7: marca puesta, hora antigua. */
+        printf("CORTA AHORA (punto 10, hora antigua)\n");
+        vTaskDelay(pdMS_TO_TICKS(8000));
         resultado = escribe(hora);
     }
     if (resultado == ESP_OK) {
         resultado = borra_parada();
+    }
+    if (resultado == ESP_OK) {
+        /* PRUEBA DE CORTE, punto 10 de la Tabla 7: hora nueva, sin anotar. */
+        printf("CORTA AHORA (punto 10, hora nueva)\n");
+        vTaskDelay(pdMS_TO_TICKS(8000));
     }
     if (resultado == ESP_OK) {
         resultado = almacen_anade(CLASE_INCIDENCIA, hora, NULL, incidencia);
