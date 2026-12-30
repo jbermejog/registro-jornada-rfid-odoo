@@ -18,7 +18,7 @@ El diseño prescinde de la biometría y no requiere ningún dispositivo propieda
 
 En desarrollo. Un fichaje real recorre ya el sistema completo, desde la tarjeta hasta la asistencia en Odoo. Se comprobó el 27 y el 28 de diciembre de 2026 con el prototipo y el commit `af6bb19`: 18 registros recibidos, sin huecos ni repeticiones. Lo que falta por probar en la placa está en el [README del firmware](firmware/README.md).
 
-La integración continua ejecuta en cada cambio las pruebas del modelo, del verificador, del módulo y del firmware en el emulador. También publica la cobertura del módulo de Odoo, que es del 96,6 % (728 de 754 sentencias, commit `6c0a98d`), y falla si baja del 80 %. Las pruebas del simulador se ejecutan aparte.
+La integración continua ejecuta en cada cambio las pruebas del modelo, del verificador, del módulo y del firmware en el emulador. También publica la cobertura del módulo de Odoo, que es del 97,3 % (734 de 754 sentencias, commit `c4d4775`), y falla si baja del 80 %. Las pruebas del simulador se ejecutan aparte.
 
 El calendario sigue las tres entregas del TFG:
 
