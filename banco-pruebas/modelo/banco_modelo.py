@@ -130,6 +130,21 @@ s = Server(); d = Device(s); [d.record_event(T0 + i, 1) for i in range(8)]
 sincroniza(d, s, T0 + 9, None, lambda c, g, r: (c, g, r[:4] + [cambia(r[4], 70)] + r[5:]))
 prueba('hash intermedio alterado: posicion', s.incidents == ['cadena'] and s.affected == [5], s.affected)
 
+
+def recalcula(i):
+    """Altera el registro i y recalcula su hash, sin tocar los siguientes."""
+    def m(c, g, r):
+        datos = cambia(r[i][:RECORD.size], 30)
+        return c, g, r[:i] + [datos + sha256(b'REG1', r[i - 1][RECORD.size:], datos)] + r[i + 1:]
+    return m
+
+
+for i, posicion in ((4, 6), (7, 0)):
+    s = Server(); d = Device(s); [d.record_event(T0 + j, 1) for j in range(8)]
+    r = sincroniza(d, s, T0 + 9, None, recalcula(i))
+    prueba('registro %d y su hash alterados' % (i + 1), r == 'no_integro' and s.incidents == ['cadena']
+           and s.affected == [posicion] and not s.events and len(d.records) == 8, s.affected)
+
 s = Server(); d = Device(s); d.record_event(T0 + 1, 1); sincroniza(d, s, T0 + 2)
 antigua = copia(s)
 d.record_event(T0 + 3, 2); sincroniza(d, s, T0 + 4)

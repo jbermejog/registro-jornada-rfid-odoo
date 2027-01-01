@@ -51,6 +51,23 @@ class TestRecepcion(Caso):
                 self.assertEqual((incidencia.motivo, incidencia.secuencia), ('cadena', 4))
         self.assertEqual(self.envia()[0], 200)
 
+    def test_rf03_registro_y_hash_alterados(self):
+        """Con el hash recalculado, el último registro solo lo delata el hash final firmado."""
+        for _ in range(5):
+            self.simulado.ficha(self.ahora - 60)
+        elementos = self.simulado.encadena()
+        for indice, secuencia in ((2, 4), (4, 0)):
+            with self.subTest(indice=indice):
+                datos = altera(elementos[indice][:protocolo.REGISTRO.size], 30)
+                previo = elementos[indice - 1][protocolo.REGISTRO.size:]
+                alterado = datos + protocolo.sha256(b'REG1', previo, datos)
+                registros = [*elementos[:indice], alterado, *elementos[indice + 1:]]
+                self.assertEqual(self.envia(registros=registros), (422, b''))
+                incidencia = self.Incidencia.search([('dispositivo_id', '=', self.dispositivo.id)], limit=1)
+                self.assertEqual((incidencia.motivo, incidencia.secuencia), ('cadena', secuencia))
+        self.assertFalse(self.Registro.search([('dispositivo_id', '=', self.dispositivo.id)]))
+        self.assertEqual(self.envia()[0], 200)
+
     def test_rf04_registros_quitados(self):
         for _ in range(8):
             self.simulado.ficha(self.ahora - 60)
